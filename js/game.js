@@ -55,6 +55,10 @@
   var scoreSaveStatus = document.getElementById('scoreSaveStatus');
   var leaderboardBody = document.getElementById('leaderboardBody');
   var btnRestart = document.getElementById('btnRestart');
+  var btnExitFromLevel = document.getElementById('btnExitFromLevel');
+  var btnExitFromArrest = document.getElementById('btnExitFromArrest');
+  var exitModal = document.getElementById('exitModal');
+  var btnBackToMenu = document.getElementById('btnBackToMenu');
 
   var renderer = new PG.Renderer(canvas);
 
@@ -388,8 +392,37 @@
     levelModal.classList.add('hidden');
     arrestModal.classList.add('hidden');
     helpOverlay.classList.add('hidden');
+    exitModal.classList.add('hidden');
     showGameplayChrome(true);
     loadLevel(1);
+  }
+
+  function exitGame() {
+    state.mode = 'EXITED';
+    state.paused = true;
+    PG.Audio.stopPoliceSiren();
+    PG.Audio.updateEngine(0, false);
+    policeVignette.classList.remove('active');
+    showGameplayChrome(false);
+    levelModal.classList.add('hidden');
+    arrestModal.classList.add('hidden');
+    helpOverlay.classList.add('hidden');
+    startModal.classList.add('hidden');
+    exitModal.classList.remove('hidden');
+
+    try {
+      global.close();
+    } catch (e) {}
+  }
+
+  function returnToMenu() {
+    exitModal.classList.add('hidden');
+    state.paused = false;
+    renderBestRecord();
+    loadLevel(1);
+    state.mode = 'MENU';
+    showGameplayChrome(false);
+    startModal.classList.remove('hidden');
   }
 
   function nextLevel() {
@@ -778,6 +811,9 @@
   btnStart.addEventListener('click', startNewGame);
   btnNextLevel.addEventListener('click', nextLevel);
   btnRestart.addEventListener('click', startNewGame);
+  btnExitFromLevel.addEventListener('click', exitGame);
+  btnExitFromArrest.addEventListener('click', exitGame);
+  btnBackToMenu.addEventListener('click', returnToMenu);
   btnTakeTicket.addEventListener('click', handleGateAction);
   scoreSaveForm.addEventListener('submit', handleSaveScore);
 

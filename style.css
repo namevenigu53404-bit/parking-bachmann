@@ -553,6 +553,10 @@ kbd {
   margin-bottom: 14px;
 }
 
+.exit-card {
+  max-width: 480px;
+}
+
 .modal-brand {
   display: inline-block;
   font-size: 11px;
@@ -744,6 +748,35 @@ kbd {
 .danger-btn {
   background: linear-gradient(135deg, #dc2626, #b91c1c);
   box-shadow: 0 10px 24px rgba(220, 38, 38, 0.4);
+}
+
+.modal-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.modal-actions .primary-btn,
+.modal-actions .secondary-btn {
+  flex: 1;
+}
+
+.secondary-btn {
+  width: 100%;
+  padding: 13px 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.secondary-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(51, 65, 85, 0.95);
+  border-color: rgba(255, 255, 255, 0.36);
 }
 
 .arrest-card {
@@ -944,5 +977,8 @@ kbd {
   }
   .stats-grid-5 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .modal-actions {
+    flex-direction: column;
   }
 }

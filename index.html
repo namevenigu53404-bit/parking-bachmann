@@ -184,7 +184,10 @@
 
       <div id="lvlNextPreview" class="next-preview">Następny poziom: Parking Osiedlowy</div>
 
-      <button id="btnNextLevel" class="primary-btn" type="button">Następny poziom</button>
+      <div class="modal-actions">
+        <button id="btnNextLevel" class="primary-btn" type="button">Następny poziom</button>
+        <button id="btnExitFromLevel" class="secondary-btn" type="button">Wyjdź z gry</button>
+      </div>
     </div>
   </div>
 
@@ -245,7 +248,22 @@
         </table>
       </div>
 
-      <button id="btnRestart" class="primary-btn danger-btn" type="button">Zagraj ponownie</button>
+      <div class="modal-actions">
+        <button id="btnRestart" class="primary-btn danger-btn" type="button">Zagraj ponownie</button>
+        <button id="btnExitFromArrest" class="secondary-btn" type="button">Wyjdź z gry</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ekran po wyjściu z gry -->
+  <div id="exitModal" class="modal-backdrop hidden">
+    <div class="modal-card exit-card">
+      <div class="modal-brand">AVISTA PARKING • SCHEIDT &amp; BACHMANN</div>
+      <h2>Dziękujemy za grę!</h2>
+      <p class="modal-lead">
+        Gra została zakończona. Możesz bezpiecznie zamknąć kartę przeglądarki lub wrócić do menu głównego.
+      </p>
+      <button id="btnBackToMenu" class="primary-btn" type="button">Wróć do menu głównego</button>
     </div>
   </div>
 </body>
