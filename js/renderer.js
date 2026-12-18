@@ -90,10 +90,15 @@
     this.canvas.height = Math.floor(this.height * this.dpr);
   };
 
+  Renderer.prototype.getBaseZoom = function () {
+    var minDim = Math.min(this.width || 900, this.height || 700);
+    return minDim >= 680 ? 1.06 : PG.Physics.clamp(minDim / 650, 0.72, 1.04);
+  };
+
   Renderer.prototype.resetCamera = function (targetX, targetY) {
     this.camX = targetX;
     this.camY = targetY;
-    this.camZoom = 1.05;
+    this.camZoom = this.getBaseZoom();
     this.shake = 0;
   };
 
@@ -111,7 +116,7 @@
     this.camX += (tx - this.camX) * t;
     this.camY += (ty - this.camY) * t;
 
-    var targetZoom = 1.06 - Math.min(0.14, Math.abs(player.speed) / 1400);
+    var targetZoom = this.getBaseZoom() - Math.min(0.14, Math.abs(player.speed) / 1400);
     this.camZoom += (targetZoom - this.camZoom) * Math.min(1, dt * 3);
 
     if (this.shake > 0) {
@@ -1713,13 +1718,14 @@
 
   Renderer.prototype.drawMinimap = function (ctx, level, player, state) {
     var showExitHighlight = state.mode === 'PARKED_EXITING';
-    var maxW = 165;
-    var maxH = 140;
+    var compactLayout = !!(state.touchEnabled || this.width <= 860);
+    var maxW = compactLayout ? 116 : 165;
+    var maxH = compactLayout ? 98 : 140;
     var scale = Math.min(maxW / level.width, maxH / level.height);
     var mw = level.width * scale;
     var mh = level.height * scale;
-    var mx = this.width - mw - 16;
-    var my = this.height - mh - 16;
+    var mx = this.width - mw - (compactLayout ? 12 : 16);
+    var my = compactLayout ? 86 : this.height - mh - 16;
 
     ctx.save();
     ctx.fillStyle = 'rgba(13, 18, 26, 0.85)';

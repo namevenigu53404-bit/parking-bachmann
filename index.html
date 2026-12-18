@@ -2,7 +2,9 @@
 <html lang="pl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Parking Bachmann — Symulator Parkingu</title>
   <link rel="stylesheet" href="style.css" />
   <script defer src="js/audio.js"></script>
@@ -55,6 +57,7 @@
     </div>
 
     <div class="hud-right">
+      <button id="btnTouchToggle" class="icon-btn" type="button" title="Włącz / wyłącz joystick dotykowy">🕹️</button>
       <button id="btnMute" class="icon-btn" type="button" title="Wycisz / Włącz dźwięk (M)">🔊</button>
       <button id="btnHelp" class="icon-btn" type="button" title="Zasady gry">?</button>
     </div>
@@ -96,6 +99,29 @@
     <span><kbd>E</kbd> — Bilet / Kasa</span>
     <span><kbd>H</kbd> — Klakson</span>
     <span><kbd>M</kbd> — Dźwięk</span>
+  </div>
+
+  <!-- Sterowanie dotykowe (Wariant B: Joystick + Hamulec i Klakson) -->
+  <div id="touchControls" class="hidden" aria-label="Sterowanie dotykowe">
+    <div id="joyZone" class="joy-zone">
+      <div id="joyBase" class="joy-base">
+        <span class="joy-dir joy-up" aria-hidden="true">▲</span>
+        <span class="joy-dir joy-down" aria-hidden="true">▼</span>
+        <span class="joy-dir joy-left" aria-hidden="true">◀</span>
+        <span class="joy-dir joy-right" aria-hidden="true">▶</span>
+        <div id="joyKnob" class="joy-knob"></div>
+      </div>
+    </div>
+    <div class="touch-actions">
+      <button id="btnTouchHorn" class="touch-btn touch-btn-horn" type="button" aria-label="Klakson">
+        <span class="touch-btn-icon">📯</span>
+        <span class="touch-btn-label">KLAKSON</span>
+      </button>
+      <button id="btnTouchBrake" class="touch-btn touch-btn-brake" type="button" aria-label="Hamulec">
+        <span class="touch-btn-icon">🛑</span>
+        <span class="touch-btn-label">HAMULEC</span>
+      </button>
+    </div>
   </div>
 
   <!-- Kasa Parkingowa (styl automatu Scheidt & Bachmann ze zdjęcia) -->

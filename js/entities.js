@@ -68,8 +68,10 @@
       }
     }
 
-    var throttle = (input.up ? 1 : 0) - (input.down ? 1 : 0);
-    var steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    var keyThrottle = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+    var keySteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    var throttle = keyThrottle !== 0 ? keyThrottle : P.clamp(input.joyThrottle || 0, -1, 1);
+    var steerInput = keySteer !== 0 ? keySteer : P.clamp(input.joySteer || 0, -1, 1);
     var handbrake = !!input.handbrake;
 
     // Płynny skręt kół przednich (mniejszy przy wyższej prędkości)
@@ -85,19 +87,30 @@
       } else if (this.speed < 0) {
         this.speed = Math.min(0, this.speed + this.brakeDecel * dt);
       }
-    } else if (throttle > 0) {
+    } else if (throttle > 0.02) {
       if (this.speed < 0) {
         this.speed = Math.min(0, this.speed + this.brakeDecel * dt);
         this.braking = true;
       } else {
-        this.speed = Math.min(this.maxForward, this.speed + this.accel * dt);
+        var targetFwd = this.maxForward * throttle;
+        if (this.speed <= targetFwd) {
+          this.speed = Math.min(targetFwd, this.speed + this.accel * Math.max(0.35, throttle) * dt);
+        } else {
+          this.speed = Math.max(targetFwd, this.speed - this.friction * dt);
+        }
       }
-    } else if (throttle < 0) {
+    } else if (throttle < -0.02) {
+      var revMag = -throttle;
       if (this.speed > 5) {
         this.speed = Math.max(0, this.speed - this.brakeDecel * dt);
         this.braking = true;
       } else {
-        this.speed = Math.max(this.maxReverse, this.speed - this.reverseAccel * dt);
+        var targetRev = this.maxReverse * revMag;
+        if (this.speed >= targetRev) {
+          this.speed = Math.max(targetRev, this.speed - this.reverseAccel * Math.max(0.35, revMag) * dt);
+        } else {
+          this.speed = Math.min(targetRev, this.speed + this.friction * dt);
+        }
       }
     } else {
       if (this.speed > 0) {
@@ -199,9 +212,10 @@
       resolveCarAgainstSolids(car);
     }
 
-    var isPushingInput = throttle !== 0 && !handbrake;
-    var driveX = Math.cos(this.angle) * throttle;
-    var driveY = Math.sin(this.angle) * throttle;
+    var pushDir = throttle > 0.15 ? 1 : throttle < -0.15 ? -1 : 0;
+    var isPushingInput = pushDir !== 0 && !handbrake;
+    var driveX = Math.cos(this.angle) * pushDir;
+    var driveY = Math.sin(this.angle) * pushDir;
 
     // Kolizje z zaparkowanymi autami (-1 Bachmann przy pierwszym zderzeniu, możliwość przepychania)
     for (var p = 0; p < level.parkedCars.length; p++) {
@@ -236,8 +250,8 @@
           }
 
           this.speed = P.clamp(this.speed, -68, 88);
-          if (this.speed * throttle < 52) {
-            this.speed = P.clamp(this.speed + throttle * 180 * dt, -68, 88);
+          if (this.speed * pushDir < 52) {
+            this.speed = P.clamp(this.speed + pushDir * 180 * dt, -68, 88);
           }
           pc._pushedTimer = 0.4;
         } else {
@@ -299,8 +313,8 @@
           }
 
           this.speed = P.clamp(this.speed, -68, 88);
-          if (this.speed * throttle < 52) {
-            this.speed = P.clamp(this.speed + throttle * 180 * dt, -68, 88);
+          if (this.speed * pushDir < 52) {
+            this.speed = P.clamp(this.speed + pushDir * 180 * dt, -68, 88);
           }
           ai.speed = 0;
           ai.waitTimer = 0.5;

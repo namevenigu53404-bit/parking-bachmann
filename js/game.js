@@ -43,8 +43,15 @@
   var buffPedGuard = document.getElementById('buffPedGuard');
   var buffPedGuardTime = document.getElementById('buffPedGuardTime');
   var buffHandicap = document.getElementById('buffHandicap');
+  var btnTouchToggle = document.getElementById('btnTouchToggle');
   var btnMute = document.getElementById('btnMute');
   var btnHelp = document.getElementById('btnHelp');
+  var touchControls = document.getElementById('touchControls');
+  var joyZone = document.getElementById('joyZone');
+  var joyBase = document.getElementById('joyBase');
+  var joyKnob = document.getElementById('joyKnob');
+  var btnTouchBrake = document.getElementById('btnTouchBrake');
+  var btnTouchHorn = document.getElementById('btnTouchHorn');
   var actionPrompt = document.getElementById('actionPrompt');
   var btnTakeTicket = document.getElementById('btnTakeTicket');
   var ticketScreenText = document.getElementById('ticketScreenText');
@@ -102,12 +109,25 @@
     down: false,
     left: false,
     right: false,
-    handbrake: false
+    handbrake: false,
+    joyThrottle: 0,
+    joySteer: 0
   };
+
+  var joyPointerId = null;
+  var brakePointerId = null;
+  var joyMaxRadius = 46;
+  var joyDeadzone = 0.14;
+
+  var isTouchDevice =
+    (global.matchMedia && global.matchMedia('(pointer: coarse)').matches) ||
+    'ontouchstart' in global ||
+    (global.navigator && global.navigator.maxTouchPoints > 0 && global.innerWidth <= 1024);
 
   var state = {
     mode: 'MENU', // MENU | ENTERING | SEARCHING | PARKED_EXITING | LEVEL_COMPLETE | ARRESTING | GAME_OVER | EXITED
     paused: false,
+    touchEnabled: !!isTouchDevice,
     time: 0,
     levelNum: 1,
     bachmanns: 10,
@@ -151,8 +171,71 @@
     popups: []
   };
 
+  function resetJoystick() {
+    joyPointerId = null;
+    keys.joyThrottle = 0;
+    keys.joySteer = 0;
+    if (joyKnob) {
+      joyKnob.style.transform = 'translate(0px, 0px)';
+      joyKnob.classList.remove('active');
+    }
+  }
+
+  function updateJoystickFromPoint(clientX, clientY) {
+    if (!joyBase || !joyKnob) return;
+    var rect = joyBase.getBoundingClientRect();
+    var cx = rect.left + rect.width * 0.5;
+    var cy = rect.top + rect.height * 0.5;
+    var dx = clientX - cx;
+    var dy = clientY - cy;
+    var dist = Math.hypot(dx, dy);
+    var radius = Math.min(joyMaxRadius, rect.width * 0.36);
+
+    var clampedX = dx;
+    var clampedY = dy;
+    if (dist > radius && dist > 0) {
+      clampedX = (dx / dist) * radius;
+      clampedY = (dy / dist) * radius;
+    }
+
+    joyKnob.style.transform = 'translate(' + clampedX.toFixed(1) + 'px, ' + clampedY.toFixed(1) + 'px)';
+
+    var normMag = Math.min(1, dist / (radius || 1));
+    if (normMag < joyDeadzone) {
+      keys.joySteer = 0;
+      keys.joyThrottle = 0;
+      return;
+    }
+
+    var scaledMag = (normMag - joyDeadzone) / (1 - joyDeadzone);
+    var nx = dist > 0 ? dx / dist : 0;
+    var ny = dist > 0 ? dy / dist : 0;
+    keys.joySteer = nx * scaledMag;
+    keys.joyThrottle = -ny * scaledMag;
+  }
+
   function clearKeys() {
     keys.up = keys.down = keys.left = keys.right = keys.handbrake = false;
+    resetJoystick();
+    brakePointerId = null;
+    if (btnTouchBrake) {
+      btnTouchBrake.classList.remove('pressed');
+    }
+  }
+
+  function setTouchEnabled(enabled) {
+    state.touchEnabled = !!enabled;
+    document.body.classList.toggle('touch-active', state.touchEnabled);
+    if (btnTouchToggle) {
+      btnTouchToggle.classList.toggle('active', state.touchEnabled);
+    }
+    var gameplayVisible = !hud.classList.contains('hidden');
+    if (touchControls) {
+      touchControls.classList.toggle('hidden', !gameplayVisible || !state.touchEnabled);
+    }
+    if (!state.touchEnabled) {
+      clearKeys();
+    }
   }
 
   function loadBestRecord() {
@@ -699,8 +782,12 @@
     hud.classList.toggle('hidden', !visible);
     speedPanel.classList.toggle('hidden', !visible);
     controlsHint.classList.toggle('hidden', !visible);
+    if (touchControls) {
+      touchControls.classList.toggle('hidden', !visible || !state.touchEnabled);
+    }
     if (!visible) {
       actionPrompt.classList.add('hidden');
+      clearKeys();
     }
   }
 
@@ -1370,7 +1457,87 @@
     state.paused = false;
   });
 
-  // Inicjalizacja podglądu parkingu i rankingu na ekranie startowym
+  if (btnTouchToggle) {
+    btnTouchToggle.addEventListener('click', function () {
+      setTouchEnabled(!state.touchEnabled);
+    });
+  }
+
+  if (joyZone) {
+    joyZone.addEventListener('pointerdown', function (e) {
+      if (state.paused || state.kasaOpen) return;
+      if (joyPointerId !== null) return;
+      e.preventDefault();
+      PG.Audio.init();
+      joyPointerId = e.pointerId;
+      if (joyZone.setPointerCapture) {
+        try {
+          joyZone.setPointerCapture(e.pointerId);
+        } catch (err) {}
+      }
+      if (joyKnob) joyKnob.classList.add('active');
+      updateJoystickFromPoint(e.clientX, e.clientY);
+    });
+
+    joyZone.addEventListener('pointermove', function (e) {
+      if (e.pointerId !== joyPointerId) return;
+      e.preventDefault();
+      updateJoystickFromPoint(e.clientX, e.clientY);
+    });
+
+    var endJoy = function (e) {
+      if (e.pointerId !== joyPointerId) return;
+      e.preventDefault();
+      resetJoystick();
+    };
+    joyZone.addEventListener('pointerup', endJoy);
+    joyZone.addEventListener('pointercancel', endJoy);
+    joyZone.addEventListener('lostpointercapture', endJoy);
+  }
+
+  if (btnTouchBrake) {
+    btnTouchBrake.addEventListener('pointerdown', function (e) {
+      if (state.paused || state.kasaOpen) return;
+      e.preventDefault();
+      PG.Audio.init();
+      brakePointerId = e.pointerId;
+      if (btnTouchBrake.setPointerCapture) {
+        try {
+          btnTouchBrake.setPointerCapture(e.pointerId);
+        } catch (err) {}
+      }
+      keys.handbrake = true;
+      btnTouchBrake.classList.add('pressed');
+    });
+
+    var endBrake = function (e) {
+      if (e.pointerId !== brakePointerId) return;
+      e.preventDefault();
+      brakePointerId = null;
+      keys.handbrake = false;
+      btnTouchBrake.classList.remove('pressed');
+    };
+    btnTouchBrake.addEventListener('pointerup', endBrake);
+    btnTouchBrake.addEventListener('pointercancel', endBrake);
+    btnTouchBrake.addEventListener('lostpointercapture', endBrake);
+  }
+
+  if (btnTouchHorn) {
+    btnTouchHorn.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      btnTouchHorn.classList.add('pressed');
+      triggerHorn();
+    });
+    var releaseHorn = function () {
+      btnTouchHorn.classList.remove('pressed');
+    };
+    btnTouchHorn.addEventListener('pointerup', releaseHorn);
+    btnTouchHorn.addEventListener('pointercancel', releaseHorn);
+    btnTouchHorn.addEventListener('pointerleave', releaseHorn);
+  }
+
+  // Inicjalizacja podglądu parkingu, rankingu oraz trybu dotykowego
+  setTouchEnabled(state.touchEnabled);
   renderBestRecord();
   renderLeaderboard(null);
   loadLevel(1);
