@@ -352,10 +352,10 @@
     var numRoads = roadXs.length;
     var kasaRoadCol = numRoads >= 3 ? Math.floor(numRoads / 2) : 1;
     var kasaCenterX = numRoads >= 3 ? roadXs[kasaRoadCol] : Math.round((roadXs[0] + roadXs[1]) * 0.5);
-    var kasaW = 54;
-    var kasaH = 40;
+    var kasaW = 50;
+    var kasaH = 62;
     var kasaX = kasaCenterX - kasaW * 0.5;
-    var kasaY = lotTop - 44;
+    var kasaY = lotTop - 64;
 
     var payStations = [
       {
@@ -364,7 +364,7 @@
         y: kasaY,
         w: kasaW,
         h: kasaH,
-        zone: { x: kasaX - 20, y: lotTop + 2, w: kasaW + 40, h: 66 },
+        zone: { x: kasaX - 22, y: lotTop + 2, w: kasaW + 44, h: 66 },
         items: floorCfg.payStationItems.slice()
       }
     ];
@@ -402,7 +402,10 @@
           passLineY: lotBottom + 8,
           openAmount: 0,
           state: 'closed',
-          ledColor: '#ef4444'
+          ledColor: '#ef4444',
+          broken: false,
+          detachedArm: null,
+          reattachProgress: 0
         }
       : null;
 
@@ -419,7 +422,10 @@
           passLineY: lotBottom + 188,
           openAmount: 0,
           state: 'closed',
-          ledColor: '#ef4444'
+          ledColor: '#ef4444',
+          broken: false,
+          detachedArm: null,
+          reattachProgress: 0
         }
       : null;
 

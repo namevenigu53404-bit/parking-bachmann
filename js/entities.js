@@ -127,26 +127,28 @@
       }
     }
 
-    // Kolizje z zamkniętymi szlabanami (-1 Bachmann)
+    // Kolizje z zamkniętymi szlabanami (uszkodzenie i naprawa S&B za -3 Bachmanny)
     var gates = [];
     if (level.entryGate) gates.push(level.entryGate);
     if (level.exitGate) gates.push(level.exitGate);
     for (var g = 0; g < gates.length; g++) {
       var gate = gates[g];
-      if (gate.openAmount >= 0.72) continue;
+      if (gate.openAmount >= 0.72 || gate.broken) continue;
       var gateCorners = this.getCorners();
       var gateHit = P.satOBBvsAABB(gateCorners, gate.barrierRect);
       if (gateHit) {
-        this.x += gateHit.nx * gateHit.overlap;
-        this.y += gateHit.ny * gateHit.overlap;
+        this.x += gateHit.nx * (gateHit.overlap + 6);
+        this.y += gateHit.ny * (gateHit.overlap + 6);
         var barrierImpact = Math.abs(this.speed);
-        this.speed *= -0.25;
         if (barrierImpact > 8 && this.carCrashCooldown <= 0) {
+          this.speed = 0;
           this.carCrashCooldown = 1.0;
-          this.hitFlash = 0.45;
+          this.hitFlash = 0.5;
           if (callbacks && callbacks.onBarrierCrash) {
-            callbacks.onBarrierCrash(this.x, this.y, gate);
+            callbacks.onBarrierCrash(this.x, this.y, gate, gateHit);
           }
+        } else {
+          this.speed *= -0.25;
         }
       }
     }
@@ -875,6 +877,166 @@
     }
   };
 
+  function BarrierRepairSequence(floor, gate, player, callbacks) {
+    this.floor = floor;
+    this.gate = gate;
+    this.player = player;
+    this.callbacks = callbacks || {};
+
+    gate.broken = true;
+    gate.reattachProgress = 0;
+
+    var dx = gate.armEnd.x - gate.armStart.x;
+    var armLen = Math.abs(dx);
+    var baseAngle = dx >= 0 ? 0 : Math.PI;
+    var midX = (gate.armStart.x + gate.armEnd.x) * 0.5;
+    var midY = gate.armStart.y;
+    var pushDirY = player.y >= gate.armStart.y ? -1 : 1;
+
+    gate.detachedArm = {
+      x: midX,
+      y: midY,
+      vx: dx >= 0 ? 35 : -35,
+      vy: pushDirY * 95,
+      angle: baseAngle,
+      angularVel: dx >= 0 ? 2.8 : -2.8,
+      length: armLen,
+      carried: false
+    };
+
+    var startX = gate.type === 'entry'
+      ? gate.housing.x - 95
+      : gate.housing.x + gate.housing.w + 95;
+    var startY = gate.housing.y - 24;
+
+    this.tech = {
+      x: startX,
+      y: startY,
+      homeX: startX,
+      homeY: startY,
+      angle: 0,
+      walkPhase: 0,
+      repairPhase: 0,
+      carryingArm: false,
+      visible: true
+    };
+
+    this.phase = 'to_arm'; // 'to_arm' | 'to_housing' | 'repairing' | 'leaving' | 'done'
+    this.repairTimer = 0;
+    this.repairDuration = 1.75;
+    this.leaveTimer = 0;
+    this.tickCooldown = 0;
+    this.elapsed = 0;
+    this.finished = false;
+  }
+
+  BarrierRepairSequence.prototype.update = function (dt) {
+    if (this.finished) return;
+    this.elapsed += dt;
+
+    var gate = this.gate;
+    var arm = gate.detachedArm;
+    var tech = this.tech;
+
+    if (arm && !arm.carried) {
+      arm.x += arm.vx * dt;
+      arm.y += arm.vy * dt;
+      arm.angle += arm.angularVel * dt;
+      var damp = Math.pow(0.04, dt);
+      arm.vx *= damp;
+      arm.vy *= damp;
+      arm.angularVel *= damp;
+    }
+
+    if (this.phase === 'to_arm') {
+      var targetArmX = arm ? arm.x : gate.housing.x;
+      var targetArmY = arm ? arm.y : gate.housing.y;
+      var adx = targetArmX - tech.x;
+      var ady = targetArmY - tech.y;
+      var ad = Math.hypot(adx, ady);
+
+      if (ad < 18 || this.elapsed > 1.3) {
+        if (arm) arm.carried = true;
+        tech.carryingArm = true;
+        this.phase = 'to_housing';
+      } else {
+        tech.angle = Math.atan2(ady, adx);
+        tech.x += (adx / ad) * 125 * dt;
+        tech.y += (ady / ad) * 125 * dt;
+        tech.walkPhase += dt * 12;
+      }
+    } else if (this.phase === 'to_housing') {
+      var hx = gate.housing.x + gate.housing.w * 0.5 + (gate.type === 'entry' ? -14 : 14);
+      var hy = gate.housing.y + gate.housing.h * 0.5;
+      var hdx = hx - tech.x;
+      var hdy = hy - tech.y;
+      var hd = Math.hypot(hdx, hdy);
+
+      if (arm) {
+        arm.x = tech.x;
+        arm.y = tech.y;
+        arm.angle = tech.angle + Math.PI * 0.5;
+      }
+
+      if (hd < 10) {
+        this.phase = 'repairing';
+        this.repairTimer = 0;
+        this.tickCooldown = 0;
+      } else {
+        tech.angle = Math.atan2(hdy, hdx);
+        tech.x += (hdx / hd) * 120 * dt;
+        tech.y += (hdy / hd) * 120 * dt;
+        tech.walkPhase += dt * 11;
+      }
+    } else if (this.phase === 'repairing') {
+      tech.angle = Math.atan2(
+        gate.housing.y + gate.housing.h * 0.5 - tech.y,
+        gate.housing.x + gate.housing.w * 0.5 - tech.x
+      );
+      tech.repairPhase += dt * 14;
+      this.repairTimer += dt;
+      gate.reattachProgress = Math.min(1, this.repairTimer / this.repairDuration);
+
+      if (arm) {
+        arm.x = tech.x;
+        arm.y = tech.y;
+      }
+
+      this.tickCooldown -= dt;
+      if (this.tickCooldown <= 0) {
+        this.tickCooldown = 0.42;
+        if (this.callbacks.onTick) this.callbacks.onTick();
+        if (this.callbacks.onSpark) this.callbacks.onSpark(gate.armStart.x, gate.armStart.y);
+      }
+
+      if (this.repairTimer >= this.repairDuration) {
+        gate.broken = false;
+        gate.detachedArm = null;
+        gate.reattachProgress = 0;
+        tech.carryingArm = false;
+        this.phase = 'leaving';
+        this.leaveTimer = 0.55;
+      }
+    } else if (this.phase === 'leaving') {
+      this.leaveTimer -= dt;
+      var ldx = tech.homeX - tech.x;
+      var ldy = tech.homeY - tech.y;
+      var ld = Math.hypot(ldx, ldy);
+      if (ld > 4) {
+        tech.angle = Math.atan2(ldy, ldx);
+        tech.x += (ldx / ld) * 115 * dt;
+        tech.y += (ldy / ld) * 115 * dt;
+        tech.walkPhase += dt * 11;
+      }
+      if (this.leaveTimer <= 0) {
+        this.phase = 'done';
+        tech.visible = false;
+        this.finished = true;
+        if (this.callbacks.onComplete) this.callbacks.onComplete(gate);
+      }
+    }
+  };
+
   function spawnTraffic(level) {
     var cars = [];
     var nodes = level.roadNodes;
@@ -963,6 +1125,7 @@
     AICar: AICar,
     Pedestrian: Pedestrian,
     PoliceArrestSequence: PoliceArrestSequence,
+    BarrierRepairSequence: BarrierRepairSequence,
     spawnTraffic: spawnTraffic,
     spawnPedestrians: spawnPedestrians
   };

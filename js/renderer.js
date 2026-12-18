@@ -200,6 +200,11 @@
       this.drawGate(ctx, floor.exitGate, state.time, exitPromptActive);
     }
 
+    // Serwisant S&B naprawiający uszkodzony szlaban
+    if (state.barrierRepairSeq) {
+      this.drawBarrierTechnician(ctx, state.barrierRepairSeq, state.time);
+    }
+
     // Iskry i pływające teksty
     this.drawParticles(ctx, state.particles);
     this.drawPopups(ctx, state.popups);
@@ -676,48 +681,106 @@
       ctx.textAlign = 'center';
       ctx.fillText('KASA', z.x + z.w * 0.5, z.y + z.h - 8);
 
-      // Obudowa Kasy Parkingowej Scheidt & Bachmann
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      // Obudowa Kasy Parkingowej Scheidt & Bachmann (wg zdjęcia: biała obudowa, grafitowy panel frontowy, ekran, terminal zbliżeniowy, cennik)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
       ctx.beginPath();
       ctx.roundRect(kasa.x + 3, kasa.y + 4, kasa.w, kasa.h, 5);
       ctx.fill();
 
-      ctx.fillStyle = '#e2e8f0';
+      // Zewnętrzna jasnoszara/biała obudowa
+      ctx.fillStyle = '#eceef1';
       ctx.beginPath();
       ctx.roundRect(kasa.x, kasa.y, kasa.w, kasa.h, 5);
       ctx.fill();
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Górny daszek / nagłówek KASA
+      // Wpuszczony ciemnografitowy panel centralny
+      var px = kasa.x + 4;
+      var py = kasa.y + 4;
+      var pw = kasa.w - 8;
+      var ph = kasa.h - 14;
+      ctx.fillStyle = '#3b3e42';
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 2.5);
+      ctx.fill();
+
+      // Lewa strona: pionowy ekran dotykowy z zielonym nagłówkiem i 3 przyciskami
+      var scrX = px + 2.5;
+      var scrY = py + 2.5;
+      var scrW = 15;
+      var scrH = 22;
+      ctx.fillStyle = '#e8eef2';
+      ctx.fillRect(scrX, scrY, scrW, scrH);
+      ctx.fillStyle = '#1e2a5a';
+      ctx.fillRect(scrX, scrY, scrW, 2.5);
+      ctx.fillStyle = '#2f9e5b';
+      ctx.fillRect(scrX, scrY + 2.5, scrW, 3);
+      for (var sb = 0; sb < 3; sb++) {
+        ctx.fillStyle = '#2f8f54';
+        ctx.fillRect(scrX + 2, scrY + 13 + sb * 2.7, scrW - 4, 1.8);
+      }
+
+      // Moduł biletu pod ekranem (niebieska etykieta + srebrna szczelina)
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(scrX + 2, scrY + scrH + 1.5, 11, 3.5);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(scrX + 3.5, scrY + scrH + 5.5, 8, 2.5);
+
+      // Kropki głośnika i wrzut monet pośrodku góry
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(px + 20, py + 3, 4, 4);
       ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(px + 19, py + 12, 5, 3);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(px + 24.5, py + 12, 2, 4);
+
+      // Prawa góra: terminal zbliżeniowy z niebieskim ekranem
+      ctx.fillStyle = '#111827';
       ctx.beginPath();
-      ctx.roundRect(kasa.x, kasa.y, kasa.w, 13, [5, 5, 0, 0]);
+      ctx.roundRect(px + 29, py + 9, 9, 12, 1.5);
       ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 8.5px Segoe UI, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('KASA', kasa.x + kasa.w * 0.5, kasa.y + 9.5);
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(px + 30.2, py + 10.2, 6.6, 8);
 
-      // Ekran dotykowy
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(kasa.x + 6, kasa.y + 16, 26, 15);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(kasa.x + 8, kasa.y + 18, 22, 11);
-
-      // Czytnik kart i wrzut monet
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(kasa.x + 36, kasa.y + 17, 11, 5);
-      ctx.fillStyle = '#f59e0b';
-      ctx.beginPath();
-      ctx.arc(kasa.x + 41, kasa.y + 28, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Informacja o liczbie dostępnych opcji na tej kasie
+      // Środek-dół: biała tabliczka cennika z niebieskim znakiem P + wrzut banknotów po prawej
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(px + 21, py + 24, 12, 13);
       ctx.fillStyle = '#1e293b';
+      ctx.fillRect(px + 22, py + 25, 3.5, 3.5);
+      ctx.fillStyle = '#e11d48';
+      ctx.fillRect(px + 22, py + 30, 4.5, 5);
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(px + 27.5, py + 30, 4.5, 5);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px + 34.5, py + 26, 6, 4);
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(px + 35, py + 31, 5, 3);
+
+      // Dolna wnęka reszty (RESZTA) po lewej stronie panelu
+      ctx.fillStyle = '#1f2328';
+      ctx.fillRect(px + 2, py + ph - 8.5, 16, 6.5);
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(px + 7, py + ph - 10.5, 6, 2);
+
+      // Dolny biały pas obudowy z napisem SCHEIDT&BACHMANN i zamkiem
+      ctx.fillStyle = '#111827';
+      ctx.font = '900 4.6px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SCHEIDT&BACHMANN', kasa.x + kasa.w * 0.5 - 2, kasa.y + kasa.h - 3.5);
+      ctx.fillStyle = '#27272a';
+      ctx.fillRect(kasa.x + kasa.w - 9, kasa.y + kasa.h - 6.5, 4.5, 2.5);
+
+      // Etykieta liczby dostępnych opcji nad obudową
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(kasa.x + kasa.w * 0.5 - 20, kasa.y - 13, 40, 11, 4);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
       ctx.font = 'bold 7.5px Segoe UI, sans-serif';
-      ctx.fillText(kasa.items.length + '/3 opcje', kasa.x + kasa.w * 0.5, kasa.y + kasa.h - 3);
+      ctx.fillText('KASA ' + kasa.items.length + '/3', kasa.x + kasa.w * 0.5, kasa.y - 5);
       ctx.restore();
     }
   };
@@ -890,7 +953,7 @@
     ctx.fill();
 
     // Czarna okrągła zaślepka osi i wystająca fotokomórka
-    ctx.fillStyle = '#111827';
+    ctx.fillStyle = gate.broken ? '#dc2626' : '#111827';
     ctx.beginPath();
     ctx.arc(h.x + h.w * 0.35, h.y + 15, 2.8, 0, Math.PI * 2);
     ctx.fill();
@@ -898,9 +961,43 @@
     ctx.fillRect(h.x + h.w * 0.5 - 3.5, h.y + 22, 7, 9);
     ctx.fillStyle = '#4b5563';
     ctx.fillRect(h.x + h.w * 0.5 - 1.5, h.y + 34, 3, 4);
+
+    // Migająca lampka awarii na kolumnie podczas naprawy
+    if (gate.broken) {
+      var warnBright = Math.sin(time * 12) > 0;
+      ctx.fillStyle = warnBright ? '#f59e0b' : '#dc2626';
+      ctx.beginPath();
+      ctx.arc(h.x + h.w * 0.5, h.y + 4, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
-    // 3. Aluminiowe ramię szlabanu z 3 długimi czerwonymi odblaskami i listwą LED na dole
+    // 3. Aluminiowe ramię szlabanu (lub odpięte ramię na ziemi / w trakcie montażu)
+    if (gate.broken) {
+      if (gate.reattachProgress > 0.35) {
+        var fracAttach = (gate.reattachProgress - 0.35) / 0.65;
+        var dxAttach = gate.armEnd.x - gate.armStart.x;
+        var curTipX = gate.armStart.x + dxAttach * fracAttach;
+        var curTipY = gate.armStart.y - (1 - fracAttach) * 14;
+        this.drawBarrierArmBar(ctx, gate.armStart.x, gate.armStart.y, curTipX, curTipY, null, time);
+      } else if (gate.detachedArm && !gate.detachedArm.carried) {
+        var arm = gate.detachedArm;
+        var hl = arm.length * 0.5;
+        var cosA = Math.cos(arm.angle);
+        var sinA = Math.sin(arm.angle);
+        this.drawBarrierArmBar(
+          ctx,
+          arm.x - cosA * hl,
+          arm.y - sinA * hl,
+          arm.x + cosA * hl,
+          arm.y + sinA * hl,
+          null,
+          time
+        );
+      }
+      return;
+    }
+
     var lift = gate.openAmount;
     var dx = gate.armEnd.x - gate.armStart.x;
     var fullLen = Math.abs(dx);
@@ -908,8 +1005,6 @@
 
     var tipX = gate.armStart.x + dir * fullLen * (1 - lift * 0.75);
     var tipY = gate.armStart.y - lift * 54;
-    var armSpanX = tipX - gate.armStart.x;
-    var armSpanY = tipY - gate.armStart.y;
 
     // Cień ramienia na kostce brukowej
     ctx.save();
@@ -921,25 +1016,30 @@
     ctx.stroke();
     ctx.restore();
 
+    var led = gate.state === 'open' || gate.openAmount > 0.65 ? '#22c55e' : '#ff3b3b';
+    this.drawBarrierArmBar(ctx, gate.armStart.x, gate.armStart.y, tipX, tipY, led, time);
+  };
+
+  Renderer.prototype.drawBarrierArmBar = function (ctx, x1, y1, x2, y2, ledColor, time) {
+    var armSpanX = x2 - x1;
+    var armSpanY = y2 - y1;
+
     ctx.save();
     ctx.lineCap = 'butt';
-    // Ciemna obwódka ramienia
     ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 9;
     ctx.beginPath();
-    ctx.moveTo(gate.armStart.x, gate.armStart.y);
-    ctx.lineTo(tipX, tipY);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
 
-    // Biała aluminiowa belka
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.moveTo(gate.armStart.x, gate.armStart.y);
-    ctx.lineTo(tipX, tipY);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
 
-    // 3 równomiernie rozłożone długie czerwone odblaski (każdy podzielony białą kreską jak na zdjęciu)
     var redBands = [
       [0.06, 0.145], [0.155, 0.24],
       [0.41, 0.495], [0.505, 0.59],
@@ -951,22 +1051,148 @@
       var t0 = redBands[rb][0];
       var t1 = redBands[rb][1];
       ctx.beginPath();
-      ctx.moveTo(gate.armStart.x + armSpanX * t0, gate.armStart.y + armSpanY * t0);
-      ctx.lineTo(gate.armStart.x + armSpanX * t1, gate.armStart.y + armSpanY * t1);
+      ctx.moveTo(x1 + armSpanX * t0, y1 + armSpanY * t0);
+      ctx.lineTo(x1 + armSpanX * t1, y1 + armSpanY * t1);
       ctx.stroke();
     }
 
-    // Ciągła listwa LED wzdłuż dolnej krawędzi szlabanu (czerwona -> zielona)
-    var led = gate.state === 'open' || gate.openAmount > 0.65 ? '#22c55e' : '#ff3b3b';
-    ctx.strokeStyle = led;
-    ctx.shadowColor = led;
-    ctx.shadowBlur = 11 + Math.sin(time * 6) * 2;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(gate.armStart.x, gate.armStart.y + 4.5);
-    ctx.lineTo(tipX, tipY + 4.5);
-    ctx.stroke();
+    if (ledColor) {
+      ctx.strokeStyle = ledColor;
+      ctx.shadowColor = ledColor;
+      ctx.shadowBlur = 11 + Math.sin(time * 6) * 2;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 + 4.5);
+      ctx.lineTo(x2, y2 + 4.5);
+      ctx.stroke();
+    }
     ctx.restore();
+  };
+
+  Renderer.prototype.drawBarrierTechnician = function (ctx, repairSeq, time) {
+    var tech = repairSeq.tech;
+    if (!tech || !tech.visible) return;
+
+    // Niesione ramię szlabanu (pod serwisantem/przed rękami)
+    if (tech.carryingArm && repairSeq.gate && repairSeq.gate.detachedArm && repairSeq.phase !== 'repairing') {
+      var arm = repairSeq.gate.detachedArm;
+      var hl = arm.length * 0.42;
+      var perp = tech.angle + Math.PI * 0.5;
+      var ax = tech.x + Math.cos(tech.angle) * 8;
+      var ay = tech.y + Math.sin(tech.angle) * 8;
+      this.drawBarrierArmBar(
+        ctx,
+        ax - Math.cos(perp) * hl,
+        ay - Math.sin(perp) * hl,
+        ax + Math.cos(perp) * hl,
+        ay + Math.sin(perp) * hl,
+        null,
+        time
+      );
+    }
+
+    ctx.save();
+    ctx.translate(tech.x, tech.y);
+    ctx.rotate(tech.angle);
+
+    // Cień
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    ctx.arc(2, 2, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Buty robocze
+    var step = Math.sin(tech.walkPhase) * 3.2;
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(step, -5, 3, 0, Math.PI * 2);
+    ctx.arc(-step, 5, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Granatowy kombinezon S&B + żółta kamizelka odblaskowa
+    ctx.fillStyle = '#1e3a8a';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 7, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 5.5, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-2, -7);
+    ctx.lineTo(-2, 7);
+    ctx.moveTo(2, -7);
+    ctx.lineTo(2, 7);
+    ctx.stroke();
+
+    // Klucz francuski w prawej ręce podczas naprawy
+    if (repairSeq.phase === 'repairing') {
+      var wrenchSwing = Math.sin(tech.repairPhase) * 0.55;
+      ctx.save();
+      ctx.translate(6, 5);
+      ctx.rotate(wrenchSwing);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, -1.5, 11, 3);
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(11, 0, 3, 0.4, Math.PI * 1.6);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Kask / czapka serwisowa z niebieskim paskiem S&B
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(1, 0, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(3.5, -2.5, 3, 5);
+    ctx.restore();
+
+    // Etykieta SERWIS S&B
+    ctx.save();
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 10px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+    ctx.strokeText('SERWIS S&B', tech.x, tech.y - 16);
+    ctx.fillText('SERWIS S&B', tech.x, tech.y - 16);
+    ctx.restore();
+
+    // Pierścień postępu naprawy nad kolumną szlabanu
+    if (repairSeq.phase === 'repairing') {
+      var h = repairSeq.gate.housing;
+      var cx = h.x + h.w * 0.5;
+      var cy = h.y - 14;
+      var prog = Math.min(1, repairSeq.repairTimer / repairSeq.repairDuration);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.lineWidth = 3;
+      ctx.strokeText('Naprawa szlabanu...', cx, cy - 24);
+      ctx.fillText('Naprawa szlabanu...', cx, cy - 24);
+      ctx.restore();
+    }
   };
 
   Renderer.prototype.drawCar = function (ctx, car, isPlayer, hornActive, buffs) {

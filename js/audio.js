@@ -182,6 +182,16 @@
       playTone(110, 65, 0.14, 'triangle', 0.18, 0);
     },
 
+    playRepairTick: function () {
+      playTone(920, 640, 0.055, 'triangle', 0.16, 0);
+      playNoise(0.05, 2400, 0.12);
+    },
+
+    playRepairDone: function () {
+      playTone(587.33, 587.33, 0.09, 'sine', 0.2, 0);
+      playTone(880, 1046.5, 0.16, 'triangle', 0.22, 0.09);
+    },
+
     startPoliceSiren: function () {
       var c = ensureContext();
       if (!c) return;

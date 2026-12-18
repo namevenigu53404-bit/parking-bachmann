@@ -98,22 +98,91 @@
     <span><kbd>M</kbd> — Dźwięk</span>
   </div>
 
-  <!-- Kasa Parkingowa -->
+  <!-- Kasa Parkingowa (styl automatu Scheidt & Bachmann ze zdjęcia) -->
   <div id="kasaModal" class="modal-backdrop hidden">
-    <div class="modal-card kasa-card">
-      <div class="modal-brand">KASA PARKINGOWA • SCHEIDT &amp; BACHMANN</div>
-      <h2>Kasa Parkingowa</h2>
-      <p id="kasaSubtitle" class="modal-lead">Wybierz usługę, którą chcesz opłacić żetonami Bachmann.</p>
+    <div class="sb-paystation-cabinet">
+      <div class="sb-paystation-faceplate">
+        <div class="sb-ps-left">
+          <div class="sb-ps-screen">
+            <div class="sb-ps-topbar">
+              <span>AVISTA PARKING</span>
+              <span>SCHEIDT &amp; BACHMANN</span>
+            </div>
+            <div class="sb-ps-green-banner">Proszę wybrać usługę</div>
+            <div class="sb-ps-screen-body">
+              <div class="sb-ps-balance-bar">
+                <span>Twoje Bachmanny:</span>
+                <span class="sb-ps-balance-pill">
+                  <img src="assets/bachmann-logo.png" alt="SB" class="sb-ps-coin-mini" />
+                  <strong id="kasaBalance">10</strong>
+                </span>
+              </div>
+              <p id="kasaSubtitle" class="sb-ps-subtitle">Wybierz usługę z ekranu dotykowego:</p>
+              <div id="kasaItemsList" class="sb-ps-items"></div>
+              <div id="kasaFeedback" class="kasa-feedback"></div>
+            </div>
+          </div>
 
-      <div class="kasa-balance-row">
-        <span>Twoje Bachmanny:</span>
-        <strong id="kasaBalance" class="kasa-balance-val">10</strong>
+          <div class="sb-ps-ticket-module">
+            <div class="sb-ps-blue-tag">WPROWADŹ BILET / Insert your ticket here</div>
+            <div class="sb-ps-ticket-slot"></div>
+          </div>
+        </div>
+
+        <div class="sb-ps-right">
+          <div class="sb-ps-top-devices">
+            <div class="sb-ps-coins-col">
+              <div class="sb-ps-speaker" aria-hidden="true"></div>
+              <div class="sb-ps-coin-row">
+                <span class="sb-ps-blue-tag-sm">MONETY / Coins</span>
+                <span class="sb-ps-coin-slot"></span>
+              </div>
+              <div class="sb-ps-intercom-bar">INTERCOM • Obsługa</div>
+            </div>
+
+            <div class="sb-ps-contactless">
+              <div class="sb-ps-terminal-frame">
+                <div class="sb-ps-terminal-screen">ZBLIŻ KARTĘ</div>
+                <div class="sb-ps-terminal-keys" aria-hidden="true"></div>
+              </div>
+              <div class="sb-ps-blue-tag-sm">PŁATNOŚĆ ZBLIŻENIOWA</div>
+            </div>
+          </div>
+
+          <div class="sb-ps-mid-devices">
+            <div class="sb-ps-pricelist">
+              <div class="sb-ps-pricelist-head">
+                <span class="sb-ps-p-badge">P</span>
+                <span>Cennik opłat parkingowych</span>
+              </div>
+              <div class="sb-ps-pricelist-rows">
+                <div><span>Opłać postój</span><strong>5 B</strong></div>
+                <div><span>Polisa AC (1 min)</span><strong>10 B</strong></div>
+                <div><span>Ochrona pieszych</span><strong>10 B</strong></div>
+              </div>
+            </div>
+
+            <div class="sb-ps-banknotes">
+              <div class="sb-ps-bill-slot"></div>
+              <div class="sb-ps-blue-tag-sm">BANKNOTY</div>
+            </div>
+          </div>
+
+          <div class="sb-ps-change-tray">
+            <div class="sb-ps-blue-tag-sm">RESZTA / Change</div>
+            <div class="sb-ps-change-pocket"></div>
+          </div>
+        </div>
       </div>
 
-      <div id="kasaItemsList" class="kasa-items-list"></div>
-      <div id="kasaFeedback" class="kasa-feedback"></div>
-
-      <button id="btnCloseKasa" class="secondary-btn" type="button">Wróć do jazdy (ESC)</button>
+      <div class="sb-ps-footer">
+        <div class="sb-ps-brand-row">
+          <span class="sb-ps-brand-text">SCHEIDT&amp;BACHMANN</span>
+          <img src="assets/bachmann-logo.png" alt="SB" class="sb-ps-logo" />
+        </div>
+        <button id="btnCloseKasa" class="secondary-btn sb-ps-close-btn" type="button">Wróć do jazdy (ESC)</button>
+        <div class="sb-ps-lock" aria-hidden="true"></div>
+      </div>
     </div>
   </div>
 
@@ -128,7 +197,7 @@
         <li><span class="dot dot-amber"></span> Odwiedź <strong>Kasę Parkingową</strong>, by opłacić postój (<strong>5 B</strong>), kupić <strong>Polisę AC</strong> na 1 min (<strong>10 B</strong>) lub <strong>Ochronę pieszych</strong> na 1 min (<strong>10 B</strong>). Na różnych piętrach dostępne są różne zestawy usług!</li>
         <li><span class="dot dot-amber"></span> Od 3. poziomu parking ma <strong>wiele poziomów</strong> i rampy zjazdowe — wyjazd może być na dolnym poziomie lub wymagać powrotu na Parter.</li>
         <li><span class="dot dot-green"></span> Zbieraj żetony <strong>Bachmann</strong> leżące na parkingu — każdy daje <strong>+2 Bachmanny</strong>.</li>
-        <li><span class="dot dot-red"></span> Stłuczka z Twojej winy (zaparkowane auto lub szlaban) kosztuje <strong>-1 Bachmann</strong>. Uderzenie przez inne jadące auto <strong>nie odejmuje</strong> Bachmannów!</li>
+        <li><span class="dot dot-red"></span> Stłuczka z Twojej winy z zaparkowanym autem kosztuje <strong>-1 Bachmann</strong>. Uderzenie w zamknięty szlaban uszkadza ramię — przyjeżdża serwisant S&amp;B i naprawia je za <strong>-3 Bachmanny</strong>! Uderzenie przez inne jadące auto <strong>nie odejmuje</strong> Bachmannów.</li>
         <li><span class="dot dot-red"></span> Potrącenie pieszego kosztuje <strong>-2 Bachmanny</strong> (chyba że masz aktywną Ochronę pieszych). Używaj klaksonu (<kbd>H</kbd>)!</li>
         <li><span class="dot dot-police"></span> Gdy stracisz wszystkie Bachmanny (<strong>0</strong>), przyjeżdża <strong>Policja</strong> i Cię aresztuje!</li>
       </ul>
@@ -151,14 +220,14 @@
         </div>
         <div>
           <div class="showcase-title">Startujesz z <strong>10 Bachmannami</strong></div>
-          <div class="showcase-sub">Parkowanie: <span class="pos">+5</span> • Żeton: <span class="pos">+2</span> • Nowy poziom: <span class="pos">+5</span> • Stłuczka z Twojej winy / szlaban: <span class="neg">-1</span> • Pieszy: <span class="neg">-2</span> (inne auto w Ciebie: <span class="pos">0</span>)</div>
+          <div class="showcase-sub">Parkowanie: <span class="pos">+5</span> • Żeton: <span class="pos">+2</span> • Nowy poziom: <span class="pos">+5</span> • Auto z Twojej winy: <span class="neg">-1</span> • Szlaban (serwis S&amp;B): <span class="neg">-3</span> • Pieszy: <span class="neg">-2</span> (inne auto w Ciebie: <span class="pos">0</span>)</div>
         </div>
       </div>
 
       <div class="rules-grid">
         <div class="rule-box">
           <strong>1. Wjazd, rampy i wyjazd</strong>
-          <span>Pobierz bilet (<kbd>E</kbd> / <kbd>Spacja</kbd>). Od 3. poziomu zjeżdżaj rampą na niższe poziomy — wyjazd bywa na dole lub na Parterze!</span>
+          <span>Pobierz bilet (<kbd>E</kbd> / <kbd>Spacja</kbd>). Uderzenie w zamknięty szlaban uszkadza go (naprawa S&amp;B: <strong>-3 B</strong>). Od 3. poziomu zjeżdżaj rampą na niższe poziomy!</span>
         </div>
         <div class="rule-box">
           <strong>2. Kasa Parkingowa</strong>

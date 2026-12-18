@@ -120,6 +120,8 @@
     aiCars: [],
     pedestrians: [],
     policeSeq: null,
+    barrierRepairSeq: null,
+    prevModeBeforeRepair: null,
     hasTicket: false,
     exitTicketInserted: false,
     hasParked: false,
@@ -426,6 +428,10 @@
         hudTicket.className = 'badge badge-ok';
         hudObjective.textContent = 'Wyjedź przez otwarty szlaban WYJAZD';
       }
+    } else if (state.mode === 'BARRIER_REPAIR') {
+      hudTicket.textContent = 'SERWIS S&B';
+      hudTicket.className = 'badge badge-pending';
+      hudObjective.textContent = 'Szlaban uszkodzony! Czekaj na naprawę przez serwisanta S&B (-3 B)';
     } else if (state.mode === 'ARRESTING') {
       hudTicket.textContent = 'ZATRZYMANIE';
       hudTicket.className = 'badge badge-pending';
@@ -486,6 +492,8 @@
 
     state.player = new PG.Entities.PlayerCar(state.floor.playerSpawn);
     state.policeSeq = null;
+    state.barrierRepairSeq = null;
+    state.prevModeBeforeRepair = null;
     state.hasTicket = false;
     state.exitTicketInserted = false;
     state.hasParked = false;
@@ -567,36 +575,34 @@
       var item = KASA_CATALOG[itemId];
       if (!item) continue;
 
-      var row = document.createElement('div');
-      row.className = 'kasa-item';
-
-      var info = document.createElement('div');
-      info.className = 'kasa-item-info';
-
-      var title = document.createElement('div');
-      title.className = 'kasa-item-title';
-      title.textContent = item.title;
-
-      var desc = document.createElement('div');
-      desc.className = 'kasa-item-desc';
-      desc.textContent = item.desc;
-
-      info.appendChild(title);
-      info.appendChild(desc);
-
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'kasa-buy-btn';
-
       var alreadyStay = itemId === 'pay_stay' && (state.stayPaid || state.hasParked);
       var notEnough = state.bachmanns < item.cost;
 
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sb-ps-item-btn';
+      btn.disabled = alreadyStay || notEnough;
+
+      var textBox = document.createElement('div');
+      textBox.className = 'sb-ps-item-text';
+
+      var title = document.createElement('div');
+      title.className = 'sb-ps-item-title';
+      title.textContent = item.title;
+
+      var desc = document.createElement('div');
+      desc.className = 'sb-ps-item-desc';
+      desc.textContent = item.desc;
+
+      textBox.appendChild(title);
+      textBox.appendChild(desc);
+
+      var priceBadge = document.createElement('span');
+      priceBadge.className = 'sb-ps-item-price';
       if (alreadyStay) {
-        btn.textContent = state.hasParked ? 'Zaparkowano' : 'Opłacono';
-        btn.disabled = true;
+        priceBadge.textContent = state.hasParked ? 'Zaparkowano' : 'Opłacono';
       } else {
-        btn.textContent = 'Kup (' + item.cost + ' B)';
-        btn.disabled = notEnough;
+        priceBadge.textContent = item.cost + ' B';
       }
 
       (function (selectedId) {
@@ -605,9 +611,9 @@
         });
       })(itemId);
 
-      row.appendChild(info);
-      row.appendChild(btn);
-      kasaItemsList.appendChild(row);
+      btn.appendChild(textBox);
+      btn.appendChild(priceBadge);
+      kasaItemsList.appendChild(btn);
     }
 
     if (kasa.items.length < 3) {
@@ -724,6 +730,8 @@
     state.mode = 'EXITED';
     state.paused = true;
     state.kasaOpen = false;
+    state.barrierRepairSeq = null;
+    state.prevModeBeforeRepair = null;
     PG.Audio.stopPoliceSiren();
     PG.Audio.updateEngine(0, false);
     policeVignette.classList.remove('active');
@@ -859,6 +867,8 @@
     state.mode = 'ARRESTING';
     state.player.speed = 0;
     state.kasaOpen = false;
+    state.barrierRepairSeq = null;
+    state.prevModeBeforeRepair = null;
     kasaModal.classList.add('hidden');
     actionPrompt.classList.add('hidden');
     policeVignette.classList.add('active');
@@ -978,13 +988,44 @@
           spawnParticles(cx, cy, '#facc15', 10);
           addPopup(cx, cy - 28, 'Polisa AC — 0 B!', '#fde047');
         },
-        onBarrierCrash: function (cx, cy) {
+        onBarrierCrash: function (cx, cy, gate) {
+          if (state.mode === 'BARRIER_REPAIR' || gate.broken) return;
           state.levelCrashes += 1;
           state.totalCrashes += 1;
+          state.prevModeBeforeRepair = state.mode;
+          state.mode = 'BARRIER_REPAIR';
+          player.speed = 0;
+          clearKeys();
+          actionPrompt.classList.add('hidden');
+          PG.Audio.updateEngine(0, false);
           PG.Audio.playCarCrash();
-          renderer.addShake(11);
-          spawnParticles(cx, cy, '#f87171', 14);
-          addBachmanns(-1, cx, cy, '-1 Bachmann (Szlaban)!');
+          renderer.addShake(15);
+          spawnParticles(gate.armStart.x, gate.armStart.y, '#f87171', 20);
+          spawnParticles(gate.armStart.x, gate.armStart.y, '#fbbf24', 12);
+          addPopup(gate.armStart.x, gate.armStart.y - 34, 'Szlaban uszkodzony! Serwis S&B w drodze...', '#f87171');
+          updateObjectiveHUD();
+
+          state.barrierRepairSeq = new PG.Entities.BarrierRepairSequence(floor, gate, player, {
+            onSpark: function (sx, sy) {
+              spawnParticles(sx, sy, '#38bdf8', 7);
+              spawnParticles(sx, sy, '#fde047', 5);
+            },
+            onTick: function () {
+              PG.Audio.playRepairTick();
+            },
+            onComplete: function (repairedGate) {
+              state.barrierRepairSeq = null;
+              PG.Audio.playRepairDone();
+              spawnParticles(repairedGate.armStart.x, repairedGate.armStart.y, '#4ade80', 16);
+              addBachmanns(-3, repairedGate.housing.x, repairedGate.housing.y - 16, '-3 Bachmanny (Naprawa S&B)!');
+              if (state.mode === 'BARRIER_REPAIR') {
+                state.mode = state.prevModeBeforeRepair || 'ENTERING';
+                state.prevModeBeforeRepair = null;
+                addPopup(player.x, player.y - 38, 'Szlaban naprawiony! Jedź dalej.', '#4ade80');
+                updateObjectiveHUD();
+              }
+            }
+          });
         },
         onPedestrianHit: function (ped) {
           state.levelPedHits += 1;
@@ -1024,7 +1065,7 @@
       }
     );
 
-    if (state.mode === 'ARRESTING' || state.mode === 'GAME_OVER') {
+    if (state.mode === 'BARRIER_REPAIR' || state.mode === 'ARRESTING' || state.mode === 'GAME_OVER') {
       return;
     }
 
@@ -1202,6 +1243,11 @@
     if (!state.paused && state.level && state.floor) {
       if (state.mode === 'ENTERING' || state.mode === 'SEARCHING' || state.mode === 'PARKED_EXITING') {
         updateGameplay(dt);
+      } else if (state.mode === 'BARRIER_REPAIR' && state.barrierRepairSeq) {
+        state.barrierRepairSeq.update(dt);
+        hudSpeed.textContent = '0';
+        hudGear.textContent = 'N';
+        hudGear.classList.remove('reverse');
       } else if (state.mode === 'ARRESTING' && state.policeSeq) {
         state.policeSeq.update(dt);
       } else if (state.mode === 'MENU') {
