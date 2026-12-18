@@ -113,7 +113,9 @@
       })
       .then(function (resp) {
         if (!resp.ok) {
-          throw new Error('HTTP ' + resp.status);
+          return resp.text().catch(function () { return ''; }).then(function (body) {
+            throw new Error('HTTP ' + resp.status + (body ? ': ' + body : ''));
+          });
         }
         return resp.json();
       })
@@ -127,6 +129,9 @@
         };
       })
       .catch(function (err) {
+        if (global.console && global.console.warn) {
+          global.console.warn('[Leaderboard]', err);
+        }
         return {
           list: loadLocal(),
           source: 'local',
@@ -191,7 +196,9 @@
       })
       .then(function (resp) {
         if (!resp.ok) {
-          throw new Error('HTTP ' + resp.status);
+          return resp.text().catch(function () { return ''; }).then(function (body) {
+            throw new Error('HTTP ' + resp.status + (body ? ': ' + body : ''));
+          });
         }
         return resp.json().catch(function () {
           return [];
@@ -219,6 +226,9 @@
         });
       })
       .catch(function (err) {
+        if (global.console && global.console.warn) {
+          global.console.warn('[Leaderboard]', err);
+        }
         return saveLocally(err);
       });
   }

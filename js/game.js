@@ -273,7 +273,7 @@
 
   var leaderboardRequestId = 0;
 
-  function updateLeaderboardSourceBadges(source, loading) {
+  function updateLeaderboardSourceBadges(source, loading, error) {
     var badges = [startLeaderboardSource, arrestLeaderboardSource];
     for (var i = 0; i < badges.length; i++) {
       var el = badges[i];
@@ -281,12 +281,15 @@
       if (loading) {
         el.className = 'leaderboard-source local';
         el.textContent = '• ⏳ Ładowanie...';
+        el.title = 'Łączenie z rankingiem online...';
       } else if (source === 'remote') {
         el.className = 'leaderboard-source online';
         el.textContent = '• 🌍 Online';
+        el.title = 'Wspólny ranking online (Supabase)';
       } else {
         el.className = 'leaderboard-source local';
         el.textContent = '• 💾 Lokalny';
+        el.title = error ? 'Błąd rankingu online: ' + (error.message || error) : 'Tryb lokalny (localStorage)';
       }
     }
   }
@@ -331,10 +334,10 @@
     }
   }
 
-  function renderLeaderboardList(list, highlightId, source) {
+  function renderLeaderboardList(list, highlightId, source, error) {
     populateLeaderboardTable(leaderboardBody, list, highlightId);
     populateLeaderboardTable(startLeaderboardBody, list, highlightId);
-    updateLeaderboardSourceBadges(source, false);
+    updateLeaderboardSourceBadges(source, false, error);
   }
 
   function refreshLeaderboard(highlightId) {
@@ -344,19 +347,19 @@
     populateLeaderboardTable(startLeaderboardBody, cached, highlightId);
 
     if (!PG.Leaderboard) {
-      updateLeaderboardSourceBadges('local', false);
+      updateLeaderboardSourceBadges('local', false, null);
       return;
     }
 
     if (PG.Leaderboard.isRemoteEnabled()) {
-      updateLeaderboardSourceBadges('local', true);
+      updateLeaderboardSourceBadges('local', true, null);
     } else {
-      updateLeaderboardSourceBadges('local', false);
+      updateLeaderboardSourceBadges('local', false, null);
     }
 
     PG.Leaderboard.fetchTop10().then(function (res) {
       if (reqId !== leaderboardRequestId || state.scoreSaving) return;
-      renderLeaderboardList(res.list, highlightId, res.source);
+      renderLeaderboardList(res.list, highlightId, res.source, res.error);
     });
   }
 
@@ -416,7 +419,7 @@
         scoreSaveStatus.textContent = 'Twój wynik nie zmieścił się w Top 10.';
       }
 
-      renderLeaderboardList(res.list, res.inTop10 ? res.savedId : null, res.source);
+      renderLeaderboardList(res.list, res.inTop10 ? res.savedId : null, res.source, res.error);
     });
   }
 
