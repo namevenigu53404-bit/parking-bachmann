@@ -843,12 +843,12 @@
     state.mode = 'LEVEL_COMPLETE';
     PG.Audio.updateEngine(0, false);
 
-    // Premia +5 Bachmannów za ukończenie poziomu
-    state.bachmanns += 5;
+    // Premia +10 Bachmannów za ukończenie poziomu
+    state.bachmanns += 10;
     if (state.bachmanns > state.maxBachmanns) {
       state.maxBachmanns = state.bachmanns;
     }
-    updateBachmannHUD(5);
+    updateBachmannHUD(10);
     PG.Audio.playParked();
     saveBestRecord();
     actionPrompt.classList.add('hidden');

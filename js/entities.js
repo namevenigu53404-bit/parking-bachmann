@@ -57,6 +57,17 @@
     if (this.carCrashCooldown > 0) this.carCrashCooldown = Math.max(0, this.carCrashCooldown - dt);
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
 
+    for (var pd0 = 0; pd0 < level.parkedCars.length; pd0++) {
+      if (level.parkedCars[pd0]._pushedTimer > 0) {
+        level.parkedCars[pd0]._pushedTimer = Math.max(0, level.parkedCars[pd0]._pushedTimer - dt);
+      }
+    }
+    for (var ad0 = 0; ad0 < aiCars.length; ad0++) {
+      if (aiCars[ad0]._pushedTimer > 0) {
+        aiCars[ad0]._pushedTimer = Math.max(0, aiCars[ad0]._pushedTimer - dt);
+      }
+    }
+
     var throttle = (input.up ? 1 : 0) - (input.down ? 1 : 0);
     var steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     var handbrake = !!input.handbrake;
@@ -153,7 +164,46 @@
       }
     }
 
-    // Kolizje z zaparkowanymi autami (-1 Bachmann, chyba że aktywna Polisa AC)
+    function resolveCarAgainstSolids(car) {
+      car.x = P.clamp(car.x, 36, level.width - 36);
+      car.y = P.clamp(car.y, 36, level.height - 36);
+      for (var sw = 0; sw < solidRects.length; sw++) {
+        var cCorners = P.getOBBCorners(car.x, car.y, car.length, car.width, car.angle);
+        var sHit = P.satOBBvsAABB(cCorners, solidRects[sw]);
+        if (sHit) {
+          car.x += sHit.nx * sHit.overlap;
+          car.y += sHit.ny * sHit.overlap;
+        }
+      }
+    }
+
+    function resolvePushedCar(car) {
+      resolveCarAgainstSolids(car);
+      var neighbors = level.parkedCars.concat(aiCars);
+      for (var ni = 0; ni < neighbors.length; ni++) {
+        var other = neighbors[ni];
+        if (other === car) continue;
+        if (typeof other.alpha === 'number' && other.alpha < 0.75) continue;
+        if (P.dist(car.x, car.y, other.x, other.y) > 90) continue;
+        var cCorners = P.getOBBCorners(car.x, car.y, car.length, car.width, car.angle);
+        var oCorners = P.getOBBCorners(other.x, other.y, other.length, other.width, other.angle);
+        var nMtv = P.satOBBvsOBB(cCorners, oCorners);
+        if (nMtv) {
+          other.x -= nMtv.nx * nMtv.overlap * 0.55;
+          other.y -= nMtv.ny * nMtv.overlap * 0.55;
+          car.x += nMtv.nx * nMtv.overlap * 0.45;
+          car.y += nMtv.ny * nMtv.overlap * 0.45;
+          resolveCarAgainstSolids(other);
+        }
+      }
+      resolveCarAgainstSolids(car);
+    }
+
+    var isPushingInput = throttle !== 0 && !handbrake;
+    var driveX = Math.cos(this.angle) * throttle;
+    var driveY = Math.sin(this.angle) * throttle;
+
+    // Kolizje z zaparkowanymi autami (-1 Bachmann przy pierwszym zderzeniu, możliwość przepychania)
     for (var p = 0; p < level.parkedCars.length; p++) {
       var pc = level.parkedCars[p];
       if (P.dist(this.x, this.y, pc.x, pc.y) > 95) continue;
@@ -161,11 +211,42 @@
       var pcCorners = P.getOBBCorners(pc.x, pc.y, pc.length, pc.width, pc.angle);
       var mtv = P.satOBBvsOBB(myCorners, pcCorners);
       if (mtv) {
-        this.x += mtv.nx * mtv.overlap;
-        this.y += mtv.ny * mtv.overlap;
         var impactSpeed = Math.abs(this.speed);
-        this.speed *= -0.25;
-        if (impactSpeed > 12 && this.carCrashCooldown <= 0) {
+        var wasPushing = (pc._pushedTimer || 0) > 0;
+        var pushAlign = isPushingInput ? -(driveX * mtv.nx + driveY * mtv.ny) : 0;
+
+        if (isPushingInput && pushAlign > 0.15) {
+          pc.x -= mtv.nx * mtv.overlap * 0.85;
+          pc.y -= mtv.ny * mtv.overlap * 0.85;
+          this.x += mtv.nx * mtv.overlap * 0.15;
+          this.y += mtv.ny * mtv.overlap * 0.15;
+
+          var torqueCross = (this.x - pc.x) * (-mtv.ny) - (this.y - pc.y) * (-mtv.nx);
+          var angleStep = P.clamp(torqueCross * 0.0018 * dt * 60, -0.035, 0.035);
+          pc.angle = P.normalizeAngle(pc.angle + angleStep);
+
+          resolvePushedCar(pc);
+
+          var postPCorners = this.getCorners();
+          var postPcCorners = P.getOBBCorners(pc.x, pc.y, pc.length, pc.width, pc.angle);
+          var postMtv = P.satOBBvsOBB(postPCorners, postPcCorners);
+          if (postMtv) {
+            this.x += postMtv.nx * postMtv.overlap;
+            this.y += postMtv.ny * postMtv.overlap;
+          }
+
+          this.speed = P.clamp(this.speed, -68, 88);
+          if (this.speed * throttle < 52) {
+            this.speed = P.clamp(this.speed + throttle * 180 * dt, -68, 88);
+          }
+          pc._pushedTimer = 0.4;
+        } else {
+          this.x += mtv.nx * mtv.overlap;
+          this.y += mtv.ny * mtv.overlap;
+          this.speed *= -0.25;
+        }
+
+        if (!wasPushing && impactSpeed > 12 && this.carCrashCooldown <= 0) {
           this.carCrashCooldown = 1.0;
           if (acActive) {
             if (callbacks && callbacks.onAcProtectedCrash) {
@@ -181,7 +262,7 @@
       }
     }
 
-    // Kolizje z autami w ruchu AI (uderzenie przez inne auto lub Polisa AC nie odejmuje Bachmannów)
+    // Kolizje z autami w ruchu AI (uderzenie przez inne auto lub Polisa AC bez kary, możliwość przepychania)
     for (var a = 0; a < aiCars.length; a++) {
       var ai = aiCars[a];
       if (ai.alpha < 0.75) continue;
@@ -190,22 +271,51 @@
       var aCorners = ai.getCorners();
       var hitAi = P.satOBBvsOBB(pCorners, aCorners);
       if (hitAi) {
-        this.x += hitAi.nx * hitAi.overlap * 0.65;
-        this.y += hitAi.ny * hitAi.overlap * 0.65;
-        ai.x -= hitAi.nx * hitAi.overlap * 0.35;
-        ai.y -= hitAi.ny * hitAi.overlap * 0.35;
-
         // hitAi.nx, hitAi.ny wskazują od AI do gracza
         var playerIntoAi = -(Math.cos(this.angle) * this.speed * hitAi.nx + Math.sin(this.angle) * this.speed * hitAi.ny);
         var aiIntoPlayer = Math.cos(ai.angle) * ai.speed * hitAi.nx + Math.sin(ai.angle) * ai.speed * hitAi.ny;
         var otherCarHitPlayer = playerIntoAi <= 18 || aiIntoPlayer > playerIntoAi + 12;
-
         var relSpeed = Math.abs(this.speed) + Math.abs(ai.speed);
-        this.speed *= otherCarHitPlayer ? 0.2 : -0.25;
-        ai.speed = 0;
-        ai.waitTimer = 0.85;
+        var wasPushingAi = (ai._pushedTimer || 0) > 0;
+        var pushAlignAi = isPushingInput ? -(driveX * hitAi.nx + driveY * hitAi.ny) : 0;
 
-        if (relSpeed > 14 && this.carCrashCooldown <= 0) {
+        if (isPushingInput && pushAlignAi > 0.15) {
+          ai.x -= hitAi.nx * hitAi.overlap * 0.85;
+          ai.y -= hitAi.ny * hitAi.overlap * 0.85;
+          this.x += hitAi.nx * hitAi.overlap * 0.15;
+          this.y += hitAi.ny * hitAi.overlap * 0.15;
+
+          var aiTorque = (this.x - ai.x) * (-hitAi.ny) - (this.y - ai.y) * (-hitAi.nx);
+          ai.angle = P.normalizeAngle(ai.angle + P.clamp(aiTorque * 0.0018 * dt * 60, -0.035, 0.035));
+
+          resolvePushedCar(ai);
+
+          var postPlayerC = this.getCorners();
+          var postAiC = ai.getCorners();
+          var postAiMtv = P.satOBBvsOBB(postPlayerC, postAiC);
+          if (postAiMtv) {
+            this.x += postAiMtv.nx * postAiMtv.overlap;
+            this.y += postAiMtv.ny * postAiMtv.overlap;
+          }
+
+          this.speed = P.clamp(this.speed, -68, 88);
+          if (this.speed * throttle < 52) {
+            this.speed = P.clamp(this.speed + throttle * 180 * dt, -68, 88);
+          }
+          ai.speed = 0;
+          ai.waitTimer = 0.5;
+          ai._pushedTimer = 0.4;
+        } else {
+          this.x += hitAi.nx * hitAi.overlap * 0.65;
+          this.y += hitAi.ny * hitAi.overlap * 0.65;
+          ai.x -= hitAi.nx * hitAi.overlap * 0.35;
+          ai.y -= hitAi.ny * hitAi.overlap * 0.35;
+          this.speed *= otherCarHitPlayer ? 0.2 : -0.25;
+          ai.speed = 0;
+          ai.waitTimer = 0.85;
+        }
+
+        if (!wasPushingAi && relSpeed > 14 && this.carCrashCooldown <= 0) {
           this.carCrashCooldown = 1.0;
           var crashX = (this.x + ai.x) * 0.5;
           var crashY = (this.y + ai.y) * 0.5;
@@ -659,11 +769,9 @@
   Pedestrian.prototype.reactToHorn = function (carX, carY) {
     if (this.hit) return;
     var d = PG.Physics.dist(this.x, this.y, carX, carY);
-    if (d < 190) {
-      this.alertTimer = 1.4;
-      var away = Math.atan2(this.y - carY, this.x - carX);
-      this.x += Math.cos(away) * 14;
-      this.y += Math.sin(away) * 14;
+    if (d < 220) {
+      this.fleeFrom(carX, carY);
+      this.fleeTimer = 2.2;
     }
   };
 

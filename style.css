@@ -1371,6 +1371,120 @@ kbd {
   padding: 4px 12px;
 }
 
+/* Zdjęcie zatrzymanego stylizowane na kartotekę więzienną */
+.mugshot-card {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 12px;
+}
+
+.mugshot-frame {
+  position: relative;
+  width: 175px;
+  height: 205px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 3px solid #475569;
+  background: #cbd5e1;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+}
+
+.mugshot-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  filter: grayscale(78%) contrast(1.2) brightness(0.95) sepia(12%);
+  display: block;
+}
+
+.mugshot-ruler {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 14px 6px 52px;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(15, 23, 42, 0.14) 0px,
+    rgba(15, 23, 42, 0.14) 1px,
+    transparent 1px,
+    transparent 24px
+  );
+}
+
+.mugshot-ruler span {
+  font-size: 9px;
+  font-weight: 800;
+  color: rgba(248, 250, 252, 0.78);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+
+.mugshot-bars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 28px,
+    rgba(15, 23, 42, 0.45) 28px,
+    rgba(71, 85, 105, 0.55) 31px,
+    rgba(15, 23, 42, 0.5) 34px
+  );
+}
+
+.mugshot-stamp {
+  position: absolute;
+  top: 14px;
+  right: 10px;
+  padding: 2px 7px;
+  border: 2.5px solid rgba(239, 68, 68, 0.92);
+  border-radius: 4px;
+  color: #ef4444;
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  transform: rotate(-10deg);
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.mugshot-placard {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  background: rgba(10, 14, 20, 0.92);
+  border: 1.5px solid rgba(226, 232, 240, 0.5);
+  border-radius: 4px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  pointer-events: none;
+}
+
+.mugshot-placard-dept {
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #93c5fd;
+}
+
+.mugshot-placard-title {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+}
+
 /* Formularz zapisu wyniku i ranking Top 10 */
 .score-save-form {
   display: flex;
