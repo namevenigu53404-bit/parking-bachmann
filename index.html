@@ -12,6 +12,8 @@
   <script defer src="js/levels.js"></script>
   <script defer src="js/entities.js"></script>
   <script defer src="js/renderer.js"></script>
+  <script defer src="js/config.js"></script>
+  <script defer src="js/leaderboard.js"></script>
   <script defer src="js/game.js"></script>
 </head>
 <body>
@@ -272,7 +274,7 @@
       <div id="bestRecord" class="record-banner">Najlepszy wynik: brak ukończonych gier</div>
 
       <div class="leaderboard-box start-leaderboard-box">
-        <div class="leaderboard-title">AKTUALNA TABELA WYNIKÓW — TOP 10</div>
+        <div class="leaderboard-title">AKTUALNA TABELA WYNIKÓW — TOP 10 <span id="startLeaderboardSource" class="leaderboard-source"></span></div>
         <table class="leaderboard-table">
           <thead>
             <tr>
@@ -384,7 +386,7 @@
       <div id="scoreSaveStatus" class="save-status"></div>
 
       <div class="leaderboard-box">
-        <div class="leaderboard-title">RANKING GRACZY — TOP 10</div>
+        <div class="leaderboard-title">RANKING GRACZY — TOP 10 <span id="arrestLeaderboardSource" class="leaderboard-source"></span></div>
         <table id="leaderboardTable" class="leaderboard-table">
           <thead>
             <tr>

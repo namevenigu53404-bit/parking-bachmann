@@ -3,7 +3,6 @@
 
   var PG = (global.ParkingGame = global.ParkingGame || {});
   var STORAGE_KEY = 'parking_bachmann_best_v1';
-  var LEADERBOARD_KEY = 'parking_bachmann_leaderboard_v1';
   var LAST_NAME_KEY = 'parking_bachmann_last_name';
 
   var KASA_CATALOG = {
@@ -74,6 +73,7 @@
   var startModal = document.getElementById('startModal');
   var bestRecordEl = document.getElementById('bestRecord');
   var startLeaderboardBody = document.getElementById('startLeaderboardBody');
+  var startLeaderboardSource = document.getElementById('startLeaderboardSource');
   var btnStart = document.getElementById('btnStart');
 
   var levelModal = document.getElementById('levelModal');
@@ -96,6 +96,7 @@
   var btnSaveScore = document.getElementById('btnSaveScore');
   var scoreSaveStatus = document.getElementById('scoreSaveStatus');
   var leaderboardBody = document.getElementById('leaderboardBody');
+  var arrestLeaderboardSource = document.getElementById('arrestLeaderboardSource');
   var btnRestart = document.getElementById('btnRestart');
   var btnExitFromLevel = document.getElementById('btnExitFromLevel');
   var btnExitFromArrest = document.getElementById('btnExitFromArrest');
@@ -167,6 +168,7 @@
     totalCrashes: 0,
     totalPedHits: 0,
     scoreSaved: false,
+    scoreSaving: false,
     particles: [],
     popups: []
   };
@@ -269,20 +271,24 @@
     }
   }
 
-  function loadLeaderboard() {
-    try {
-      var raw = global.localStorage.getItem(LEADERBOARD_KEY);
-      var parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-      return [];
-    }
-  }
+  var leaderboardRequestId = 0;
 
-  function saveLeaderboard(list) {
-    try {
-      global.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(list));
-    } catch (e) {}
+  function updateLeaderboardSourceBadges(source, loading) {
+    var badges = [startLeaderboardSource, arrestLeaderboardSource];
+    for (var i = 0; i < badges.length; i++) {
+      var el = badges[i];
+      if (!el) continue;
+      if (loading) {
+        el.className = 'leaderboard-source local';
+        el.textContent = '• ⏳ Ładowanie...';
+      } else if (source === 'remote') {
+        el.className = 'leaderboard-source online';
+        el.textContent = '• 🌍 Online';
+      } else {
+        el.className = 'leaderboard-source local';
+        el.textContent = '• 💾 Lokalny';
+      }
+    }
   }
 
   function populateLeaderboardTable(tbody, list, highlightId) {
@@ -304,7 +310,9 @@
       var entry = list[i];
       var tr = document.createElement('tr');
       if (i < 3) tr.classList.add('rank-' + (i + 1));
-      if (highlightId && entry.id === highlightId) tr.classList.add('highlight-row');
+      if (highlightId && String(entry.id) === String(highlightId)) {
+        tr.classList.add('highlight-row');
+      }
 
       var cells = [
         String(i + 1) + '.',
@@ -323,15 +331,38 @@
     }
   }
 
-  function renderLeaderboard(highlightId) {
-    var list = loadLeaderboard();
+  function renderLeaderboardList(list, highlightId, source) {
     populateLeaderboardTable(leaderboardBody, list, highlightId);
     populateLeaderboardTable(startLeaderboardBody, list, highlightId);
+    updateLeaderboardSourceBadges(source, false);
+  }
+
+  function refreshLeaderboard(highlightId) {
+    var reqId = ++leaderboardRequestId;
+    var cached = PG.Leaderboard ? PG.Leaderboard.loadLocal() : [];
+    populateLeaderboardTable(leaderboardBody, cached, highlightId);
+    populateLeaderboardTable(startLeaderboardBody, cached, highlightId);
+
+    if (!PG.Leaderboard) {
+      updateLeaderboardSourceBadges('local', false);
+      return;
+    }
+
+    if (PG.Leaderboard.isRemoteEnabled()) {
+      updateLeaderboardSourceBadges('local', true);
+    } else {
+      updateLeaderboardSourceBadges('local', false);
+    }
+
+    PG.Leaderboard.fetchTop10().then(function (res) {
+      if (reqId !== leaderboardRequestId || state.scoreSaving) return;
+      renderLeaderboardList(res.list, highlightId, res.source);
+    });
   }
 
   function handleSaveScore(e) {
     e.preventDefault();
-    if (state.scoreSaved) return;
+    if (state.scoreSaved || state.scoreSaving) return;
 
     var name = (playerNameInput.value || '').trim();
     if (!name) name = 'Anonim';
@@ -341,9 +372,15 @@
       global.localStorage.setItem(LAST_NAME_KEY, name);
     } catch (err) {}
 
-    var entryId = Date.now() + '_' + Math.floor(Math.random() * 10000);
-    var newEntry = {
-      id: entryId,
+    ++leaderboardRequestId;
+    state.scoreSaving = true;
+    playerNameInput.disabled = true;
+    btnSaveScore.disabled = true;
+    btnSaveScore.textContent = 'Zapisywanie...';
+    scoreSaveStatus.className = 'save-status muted';
+    scoreSaveStatus.textContent = 'Wysyłanie wyniku...';
+
+    var payload = {
       name: name,
       level: state.levelNum,
       parked: state.totalParked,
@@ -351,39 +388,36 @@
       collected: state.totalCollected
     };
 
-    var list = loadLeaderboard();
-    list.push(newEntry);
-    list.sort(function (a, b) {
-      if ((b.level || 0) !== (a.level || 0)) return (b.level || 0) - (a.level || 0);
-      if ((b.parked || 0) !== (a.parked || 0)) return (b.parked || 0) - (a.parked || 0);
-      if ((b.maxBachmanns || 0) !== (a.maxBachmanns || 0)) return (b.maxBachmanns || 0) - (a.maxBachmanns || 0);
-      return (b.collected || 0) - (a.collected || 0);
-    });
+    var submitPromise = PG.Leaderboard
+      ? PG.Leaderboard.submitScore(payload)
+      : Promise.resolve({ list: [], savedId: null, inTop10: false, source: 'local', error: null });
 
-    var top10 = list.slice(0, 10);
-    saveLeaderboard(top10);
+    submitPromise.then(function (res) {
+      state.scoreSaving = false;
+      state.scoreSaved = true;
+      btnSaveScore.textContent = 'Zapisz wynik';
 
-    var inTop10 = false;
-    for (var i = 0; i < top10.length; i++) {
-      if (top10[i].id === entryId) {
-        inTop10 = true;
-        break;
+      if (res.source === 'remote') {
+        if (res.inTop10) {
+          scoreSaveStatus.className = 'save-status';
+          scoreSaveStatus.textContent = 'Wynik zapisany we wspólnym rankingu Top 10!';
+        } else {
+          scoreSaveStatus.className = 'save-status muted';
+          scoreSaveStatus.textContent = 'Wynik wysłany — nie zmieścił się w globalnym Top 10.';
+        }
+      } else if (res.error) {
+        scoreSaveStatus.className = 'save-status muted';
+        scoreSaveStatus.textContent = 'Brak połączenia z serwerem — wynik zapisany lokalnie.';
+      } else if (res.inTop10) {
+        scoreSaveStatus.className = 'save-status';
+        scoreSaveStatus.textContent = 'Wynik zapisany w lokalnym rankingu Top 10!';
+      } else {
+        scoreSaveStatus.className = 'save-status muted';
+        scoreSaveStatus.textContent = 'Twój wynik nie zmieścił się w Top 10.';
       }
-    }
 
-    state.scoreSaved = true;
-    playerNameInput.disabled = true;
-    btnSaveScore.disabled = true;
-
-    if (inTop10) {
-      scoreSaveStatus.className = 'save-status';
-      scoreSaveStatus.textContent = 'Wynik zapisany w rankingu Top 10!';
-    } else {
-      scoreSaveStatus.className = 'save-status muted';
-      scoreSaveStatus.textContent = 'Twój wynik nie zmieścił się w Top 10.';
-    }
-
-    renderLeaderboard(inTop10 ? entryId : null);
+      renderLeaderboardList(res.list, res.inTop10 ? res.savedId : null, res.source);
+    });
   }
 
   function formatTime(sec) {
@@ -802,6 +836,8 @@
     state.totalCrashes = 0;
     state.totalPedHits = 0;
     state.scoreSaved = false;
+    state.scoreSaving = false;
+    btnSaveScore.textContent = 'Zapisz wynik';
 
     startModal.classList.add('hidden');
     levelModal.classList.add('hidden');
@@ -839,7 +875,7 @@
     exitModal.classList.add('hidden');
     state.paused = false;
     renderBestRecord();
-    renderLeaderboard(null);
+    refreshLeaderboard(null);
     loadLevel(1);
     state.mode = 'MENU';
     showGameplayChrome(false);
@@ -975,8 +1011,10 @@
       overPeds.textContent = String(state.totalPedHits);
 
       state.scoreSaved = false;
+      state.scoreSaving = false;
       playerNameInput.disabled = false;
       btnSaveScore.disabled = false;
+      btnSaveScore.textContent = 'Zapisz wynik';
       scoreSaveStatus.className = 'save-status';
       scoreSaveStatus.textContent = '';
       try {
@@ -985,7 +1023,7 @@
         playerNameInput.value = '';
       }
 
-      renderLeaderboard(null);
+      refreshLeaderboard(null);
       arrestModal.classList.remove('hidden');
       playerNameInput.focus();
     });
@@ -1539,7 +1577,7 @@
   // Inicjalizacja podglądu parkingu, rankingu oraz trybu dotykowego
   setTouchEnabled(state.touchEnabled);
   renderBestRecord();
-  renderLeaderboard(null);
+  refreshLeaderboard(null);
   loadLevel(1);
   state.mode = 'MENU';
   showGameplayChrome(false);
