@@ -199,7 +199,8 @@
   }
 
   function checkParkingAlignment(car, bay) {
-    var maxAngleRad = (20 * Math.PI) / 180;
+    var maxAngleDeg = bay.isHandicap ? 28 : 20;
+    var maxAngleRad = (maxAngleDeg * Math.PI) / 180;
     var diffFwd = Math.abs(angleDiff(car.angle, bay.angle));
     var diffRev = Math.abs(angleDiff(car.angle, bay.angle + Math.PI));
     var angleOk = diffFwd <= maxAngleRad || diffRev <= maxAngleRad;
@@ -208,8 +209,8 @@
     var sin = Math.sin(bay.angle);
     var corners = getOBBCorners(car.x, car.y, car.length, car.width, car.angle);
 
-    var halfDepth = bay.h * 0.5 + 6;
-    var halfWidth = bay.w * 0.5 + 5;
+    var halfDepth = bay.h * 0.5 + (bay.isHandicap ? 8 : 6);
+    var halfWidth = bay.w * 0.5 + (bay.isHandicap ? 7 : 5);
     var allInside = true;
 
     for (var i = 0; i < corners.length; i++) {
@@ -223,7 +224,7 @@
       }
     }
 
-    var speedOk = Math.abs(car.speed) < 16;
+    var speedOk = Math.abs(car.speed) < (bay.isHandicap ? 20 : 16);
     var distCenter = dist(car.x, car.y, bay.x, bay.y);
     var nearBay = distCenter < Math.max(bay.w, bay.h) * 1.15;
 

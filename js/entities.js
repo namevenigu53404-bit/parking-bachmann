@@ -48,8 +48,11 @@
     return PG.Physics.getOBBCorners(this.x, this.y, this.length, this.width, this.angle);
   };
 
-  PlayerCar.prototype.update = function (dt, input, level, aiCars, pedestrians, callbacks) {
+  PlayerCar.prototype.update = function (dt, input, level, aiCars, pedestrians, callbacks, options) {
     var P = PG.Physics;
+    var opts = options || {};
+    var acActive = !!opts.acActive;
+    var pedGuardActive = !!opts.pedGuardActive;
 
     if (this.carCrashCooldown > 0) this.carCrashCooldown = Math.max(0, this.carCrashCooldown - dt);
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
@@ -125,7 +128,9 @@
     }
 
     // Kolizje z zamkniętymi szlabanami (-1 Bachmann)
-    var gates = [level.entryGate, level.exitGate];
+    var gates = [];
+    if (level.entryGate) gates.push(level.entryGate);
+    if (level.exitGate) gates.push(level.exitGate);
     for (var g = 0; g < gates.length; g++) {
       var gate = gates[g];
       if (gate.openAmount >= 0.72) continue;
@@ -146,7 +151,7 @@
       }
     }
 
-    // Kolizje z zaparkowanymi autami (-1 Bachmann)
+    // Kolizje z zaparkowanymi autami (-1 Bachmann, chyba że aktywna Polisa AC)
     for (var p = 0; p < level.parkedCars.length; p++) {
       var pc = level.parkedCars[p];
       if (P.dist(this.x, this.y, pc.x, pc.y) > 95) continue;
@@ -160,15 +165,21 @@
         this.speed *= -0.25;
         if (impactSpeed > 12 && this.carCrashCooldown <= 0) {
           this.carCrashCooldown = 1.0;
-          this.hitFlash = 0.45;
-          if (callbacks && callbacks.onCarCrash) {
-            callbacks.onCarCrash(this.x, this.y);
+          if (acActive) {
+            if (callbacks && callbacks.onAcProtectedCrash) {
+              callbacks.onAcProtectedCrash(this.x, this.y);
+            }
+          } else {
+            this.hitFlash = 0.45;
+            if (callbacks && callbacks.onCarCrash) {
+              callbacks.onCarCrash(this.x, this.y);
+            }
           }
         }
       }
     }
 
-    // Kolizje z autami w ruchu AI (-1 Bachmann)
+    // Kolizje z autami w ruchu AI (uderzenie przez inne auto lub Polisa AC nie odejmuje Bachmannów)
     for (var a = 0; a < aiCars.length; a++) {
       var ai = aiCars[a];
       if (ai.alpha < 0.75) continue;
@@ -182,22 +193,68 @@
         ai.x -= hitAi.nx * hitAi.overlap * 0.35;
         ai.y -= hitAi.ny * hitAi.overlap * 0.35;
 
+        // hitAi.nx, hitAi.ny wskazują od AI do gracza
+        var playerIntoAi = -(Math.cos(this.angle) * this.speed * hitAi.nx + Math.sin(this.angle) * this.speed * hitAi.ny);
+        var aiIntoPlayer = Math.cos(ai.angle) * ai.speed * hitAi.nx + Math.sin(ai.angle) * ai.speed * hitAi.ny;
+        var otherCarHitPlayer = playerIntoAi <= 18 || aiIntoPlayer > playerIntoAi + 12;
+
         var relSpeed = Math.abs(this.speed) + Math.abs(ai.speed);
-        this.speed *= -0.25;
+        this.speed *= otherCarHitPlayer ? 0.2 : -0.25;
         ai.speed = 0;
-        ai.waitTimer = 0.8;
+        ai.waitTimer = 0.85;
 
         if (relSpeed > 14 && this.carCrashCooldown <= 0) {
           this.carCrashCooldown = 1.0;
-          this.hitFlash = 0.45;
-          if (callbacks && callbacks.onCarCrash) {
-            callbacks.onCarCrash((this.x + ai.x) * 0.5, (this.y + ai.y) * 0.5);
+          var crashX = (this.x + ai.x) * 0.5;
+          var crashY = (this.y + ai.y) * 0.5;
+          if (otherCarHitPlayer) {
+            if (callbacks && callbacks.onOtherCarHit) {
+              callbacks.onOtherCarHit(crashX, crashY);
+            }
+          } else if (acActive) {
+            if (callbacks && callbacks.onAcProtectedCrash) {
+              callbacks.onAcProtectedCrash(crashX, crashY);
+            }
+          } else {
+            this.hitFlash = 0.45;
+            if (callbacks && callbacks.onCarCrash) {
+              callbacks.onCarCrash(crashX, crashY);
+            }
           }
         }
       }
     }
 
-    // Kolizje z pieszymi (-2 Bachmanny jeśli gracz jedzie >= 15 px/s)
+    // Ochrona pieszych: wykrywanie z wyprzedzeniem, hamowanie, klakson i ucieczka pieszego
+    if (pedGuardActive) {
+      var moveDir = this.speed >= -6 ? 1 : -1;
+      var fx = Math.cos(this.angle) * moveDir;
+      var fy = Math.sin(this.angle) * moveDir;
+      var guardedAny = false;
+      for (var pg = 0; pg < pedestrians.length; pg++) {
+        var pGuard = pedestrians[pg];
+        if (pGuard.hit) continue;
+        var pDist = P.dist(this.x, this.y, pGuard.x, pGuard.y);
+        if (pDist > 92) continue;
+        var pdx = pGuard.x - this.x;
+        var pdy = pGuard.y - this.y;
+        var lenP = Math.hypot(pdx, pdy) || 1;
+        var fwdDot = (pdx / lenP) * fx + (pdy / lenP) * fy;
+        if (pDist <= 62 || fwdDot > 0.15) {
+          pGuard.fleeFrom(this.x, this.y);
+          guardedAny = true;
+          if (callbacks && callbacks.onPedGuardTrigger) {
+            callbacks.onPedGuardTrigger(pGuard);
+          }
+        }
+      }
+      if (guardedAny) {
+        this.speed = 0;
+        this.braking = true;
+      }
+    }
+
+    // Kolizje z pieszymi (-2 Bachmanny jeśli gracz jedzie >= 15 px/s i brak ochrony pieszych)
     var playerCorners = this.getCorners();
     for (var i = 0; i < pedestrians.length; i++) {
       var ped = pedestrians[i];
@@ -207,7 +264,14 @@
       if (pedHit) {
         ped.x += pedHit.nx * (pedHit.overlap + 2);
         ped.y += pedHit.ny * (pedHit.overlap + 2);
-        if (Math.abs(this.speed) >= 15) {
+        if (pedGuardActive) {
+          this.speed = 0;
+          this.braking = true;
+          ped.fleeFrom(this.x, this.y);
+          if (callbacks && callbacks.onPedGuardTrigger) {
+            callbacks.onPedGuardTrigger(ped);
+          }
+        } else if (Math.abs(this.speed) >= 15) {
           ped.hit = true;
           ped.dizzyTimer = 3.5;
           ped.knockbackVx = pedHit.nx * 165 + Math.cos(this.angle) * this.speed * 0.25;
@@ -220,7 +284,7 @@
       }
     }
 
-    // Zbieranie żetonów Bachmann leżących na parkingu (+1 Bachmann)
+    // Zbieranie żetonów Bachmann leżących na parkingu (+2 Bachmanny)
     if (level.tokens) {
       for (var t = 0; t < level.tokens.length; t++) {
         var token = level.tokens[t];
@@ -230,6 +294,21 @@
           token.collected = true;
           if (callbacks && callbacks.onTokenCollect) {
             callbacks.onTokenCollect(token);
+          }
+        }
+      }
+    }
+
+    // Zbieranie skrzynek z Kartą Inwalidy
+    if (level.handicapBoxes) {
+      for (var hb = 0; hb < level.handicapBoxes.length; hb++) {
+        var hbox = level.handicapBoxes[hb];
+        if (hbox.collected) continue;
+        if (P.dist(this.x, this.y, hbox.x, hbox.y) > 68) continue;
+        if (P.obbVsCircle(playerCorners, hbox.x, hbox.y, hbox.radius + 6)) {
+          hbox.collected = true;
+          if (callbacks && callbacks.onHandicapBoxCollect) {
+            callbacks.onHandicapBoxCollect(hbox);
           }
         }
       }
@@ -532,6 +611,9 @@
     this.dizzyTimer = 0;
     this.respawnTimer = 0;
     this.alertTimer = 0;
+    this.fleeTimer = 0;
+    this.fleeVx = 0;
+    this.fleeVy = 0;
     this.knockbackVx = 0;
     this.knockbackVy = 0;
     this.spawnOnPath(Math.floor(Math.random() * level.pedestrianPaths.length));
@@ -549,8 +631,27 @@
     this.angle = Math.atan2(this.ty - this.y, this.tx - this.x);
     this.hit = false;
     this.dizzyTimer = 0;
+    this.fleeTimer = 0;
+    this.fleeVx = 0;
+    this.fleeVy = 0;
     this.knockbackVx = 0;
     this.knockbackVy = 0;
+  };
+
+  Pedestrian.prototype.fleeFrom = function (carX, carY) {
+    if (this.hit) return;
+    var dx = this.x - carX;
+    var dy = this.y - carY;
+    var d = Math.hypot(dx, dy);
+    if (d < 1) {
+      dx = Math.cos(this.angle + Math.PI * 0.5);
+      dy = Math.sin(this.angle + Math.PI * 0.5);
+      d = 1;
+    }
+    this.fleeVx = dx / d;
+    this.fleeVy = dy / d;
+    this.fleeTimer = 2.0;
+    this.alertTimer = 0;
   };
 
   Pedestrian.prototype.reactToHorn = function (carX, carY) {
@@ -577,6 +678,45 @@
         // Odrodzenie przy wejściu do galerii
         this.spawnOnPath(0);
       }
+      return;
+    }
+
+    if (this.fleeTimer > 0) {
+      this.fleeTimer = Math.max(0, this.fleeTimer - dt);
+      if (P.dist(this.x, this.y, player.x, player.y) < 150) {
+        var fdx = this.x - player.x;
+        var fdy = this.y - player.y;
+        var fd = Math.hypot(fdx, fdy) || 1;
+        this.fleeVx = fdx / fd;
+        this.fleeVy = fdy / fd;
+      }
+      this.x += this.fleeVx * this.speed * 2.4 * dt;
+      this.y += this.fleeVy * this.speed * 2.4 * dt;
+
+      var lb = this.level.lotBounds;
+      var minY = this.level.building ? this.level.building.h + 14 : lb.y + 14;
+      this.x = P.clamp(this.x, lb.x + 14, lb.x + lb.w - 14);
+      this.y = P.clamp(this.y, minY, lb.y + lb.h - 14);
+
+      var obstacles = (this.level.cutoutZones || []).concat(this.level.mazeBarriers || []);
+      for (var oi = 0; oi < obstacles.length; oi++) {
+        var rect = obstacles[oi];
+        if (this.x > rect.x - 10 && this.x < rect.x + rect.w + 10 &&
+            this.y > rect.y - 10 && this.y < rect.y + rect.h + 10) {
+          var leftPen = this.x - (rect.x - 10);
+          var rightPen = rect.x + rect.w + 10 - this.x;
+          var topPen = this.y - (rect.y - 10);
+          var botPen = rect.y + rect.h + 10 - this.y;
+          var m = Math.min(leftPen, rightPen, topPen, botPen);
+          if (m === leftPen) this.x = rect.x - 10;
+          else if (m === rightPen) this.x = rect.x + rect.w + 10;
+          else if (m === topPen) this.y = rect.y - 10;
+          else this.y = rect.y + rect.h + 10;
+        }
+      }
+
+      this.angle = Math.atan2(this.fleeVy, this.fleeVx);
+      this.walkPhase += dt * 16;
       return;
     }
 

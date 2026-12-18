@@ -167,6 +167,21 @@
       playTone(620, 440, 0.14, 'square', 0.16, 0);
     },
 
+    playPurchase: function () {
+      playTone(660, 880, 0.08, 'triangle', 0.22, 0);
+      playTone(1046.5, 1318.5, 0.16, 'sine', 0.24, 0.08);
+    },
+
+    playRamp: function () {
+      playTone(180, 320, 0.22, 'sine', 0.16, 0);
+      playTone(320, 220, 0.2, 'triangle', 0.12, 0.14);
+    },
+
+    playSoftBump: function () {
+      playNoise(0.12, 260, 0.22);
+      playTone(110, 65, 0.14, 'triangle', 0.18, 0);
+    },
+
     startPoliceSiren: function () {
       var c = ensureContext();
       if (!c) return;

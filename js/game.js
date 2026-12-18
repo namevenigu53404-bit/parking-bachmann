@@ -6,16 +6,43 @@
   var LEADERBOARD_KEY = 'parking_bachmann_leaderboard_v1';
   var LAST_NAME_KEY = 'parking_bachmann_last_name';
 
+  var KASA_CATALOG = {
+    pay_stay: {
+      id: 'pay_stay',
+      title: '🎫 Opłać postój',
+      cost: 5,
+      desc: 'Nie musisz parkować na miejscu, aby wyjechać z parkingu.'
+    },
+    ac_policy: {
+      id: 'ac_policy',
+      title: '🛡️ Polisa AC (1 min)',
+      cost: 10,
+      desc: 'Przez 1 minutę zderzenia z pojazdami nie odejmują Bachmannów.'
+    },
+    ped_guard: {
+      id: 'ped_guard',
+      title: '🚶 Ochrona pieszych (1 min)',
+      cost: 10,
+      desc: 'Przez 1 minutę piesi nie giną — auto zatrzymuje się, trąbi, a pieszy ucieka.'
+    }
+  };
+
   var canvas = document.getElementById('gameCanvas');
   var policeVignette = document.getElementById('policeVignette');
   var hud = document.getElementById('hud');
   var hudLevel = document.getElementById('hudLevel');
   var hudLevelName = document.getElementById('hudLevelName');
+  var hudFloorBadge = document.getElementById('hudFloorBadge');
   var hudStats = document.getElementById('hudStats');
   var hudTicket = document.getElementById('hudTicket');
   var hudObjective = document.getElementById('hudObjective');
   var hudBachmannBox = document.getElementById('hudBachmannBox');
   var hudBachmanns = document.getElementById('hudBachmanns');
+  var buffAc = document.getElementById('buffAc');
+  var buffAcTime = document.getElementById('buffAcTime');
+  var buffPedGuard = document.getElementById('buffPedGuard');
+  var buffPedGuardTime = document.getElementById('buffPedGuardTime');
+  var buffHandicap = document.getElementById('buffHandicap');
   var btnMute = document.getElementById('btnMute');
   var btnHelp = document.getElementById('btnHelp');
   var actionPrompt = document.getElementById('actionPrompt');
@@ -27,11 +54,19 @@
   var hudSpeed = document.getElementById('hudSpeed');
   var controlsHint = document.getElementById('controlsHint');
 
+  var kasaModal = document.getElementById('kasaModal');
+  var kasaSubtitle = document.getElementById('kasaSubtitle');
+  var kasaBalance = document.getElementById('kasaBalance');
+  var kasaItemsList = document.getElementById('kasaItemsList');
+  var kasaFeedback = document.getElementById('kasaFeedback');
+  var btnCloseKasa = document.getElementById('btnCloseKasa');
+
   var helpOverlay = document.getElementById('helpOverlay');
   var btnCloseHelp = document.getElementById('btnCloseHelp');
 
   var startModal = document.getElementById('startModal');
   var bestRecordEl = document.getElementById('bestRecord');
+  var startLeaderboardBody = document.getElementById('startLeaderboardBody');
   var btnStart = document.getElementById('btnStart');
 
   var levelModal = document.getElementById('levelModal');
@@ -71,13 +106,16 @@
   };
 
   var state = {
-    mode: 'MENU', // MENU | ENTERING | SEARCHING | PARKED_EXITING | LEVEL_COMPLETE | ARRESTING | GAME_OVER
+    mode: 'MENU', // MENU | ENTERING | SEARCHING | PARKED_EXITING | LEVEL_COMPLETE | ARRESTING | GAME_OVER | EXITED
     paused: false,
     time: 0,
     levelNum: 1,
     bachmanns: 10,
     maxBachmanns: 10,
     level: null,
+    activeFloorIdx: 0,
+    floor: null,
+    floorEntities: [],
     player: null,
     aiCars: [],
     pedestrians: [],
@@ -85,6 +123,17 @@
     hasTicket: false,
     exitTicketInserted: false,
     hasParked: false,
+    stayPaid: false,
+    acTimer: 0,
+    pedGuardTimer: 0,
+    pedGuardHornCooldown: 0,
+    hasHandicapPermit: false,
+    handicapWarnCooldown: 0,
+    kasaOpen: false,
+    activeKasa: null,
+    kasaSuppressedId: null,
+    rampCooldown: 0,
+    floorTransition: null,
     parkingBay: null,
     parkingProgress: 0,
     hornPulseTimer: 0,
@@ -99,6 +148,10 @@
     particles: [],
     popups: []
   };
+
+  function clearKeys() {
+    keys.up = keys.down = keys.left = keys.right = keys.handbrake = false;
+  }
 
   function loadBestRecord() {
     try {
@@ -147,9 +200,9 @@
     } catch (e) {}
   }
 
-  function renderLeaderboard(highlightId) {
-    var list = loadLeaderboard();
-    leaderboardBody.innerHTML = '';
+  function populateLeaderboardTable(tbody, list, highlightId) {
+    if (!tbody) return;
+    tbody.innerHTML = '';
 
     if (list.length === 0) {
       var emptyTr = document.createElement('tr');
@@ -158,7 +211,7 @@
       emptyTd.className = 'leaderboard-empty';
       emptyTd.textContent = 'Brak zapisanych wyników. Bądź pierwszy!';
       emptyTr.appendChild(emptyTd);
-      leaderboardBody.appendChild(emptyTr);
+      tbody.appendChild(emptyTr);
       return;
     }
 
@@ -181,8 +234,14 @@
         td.textContent = cells[c];
         tr.appendChild(td);
       }
-      leaderboardBody.appendChild(tr);
+      tbody.appendChild(tr);
     }
+  }
+
+  function renderLeaderboard(highlightId) {
+    var list = loadLeaderboard();
+    populateLeaderboardTable(leaderboardBody, list, highlightId);
+    populateLeaderboardTable(startLeaderboardBody, list, highlightId);
   }
 
   function handleSaveScore(e) {
@@ -243,6 +302,13 @@
   }
 
   function formatTime(sec) {
+    var total = Math.max(0, Math.ceil(sec));
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return m + ':' + (s < 10 ? '0' + s : s);
+  }
+
+  function formatDuration(sec) {
     var total = Math.max(0, Math.floor(sec));
     var m = Math.floor(total / 60);
     var s = total % 60;
@@ -286,11 +352,44 @@
     }
   }
 
+  function updateBuffsHUD() {
+    if (state.acTimer > 0) {
+      buffAc.classList.remove('hidden');
+      buffAcTime.textContent = formatTime(state.acTimer);
+    } else {
+      buffAc.classList.add('hidden');
+    }
+
+    if (state.pedGuardTimer > 0) {
+      buffPedGuard.classList.remove('hidden');
+      buffPedGuardTime.textContent = formatTime(state.pedGuardTimer);
+    } else {
+      buffPedGuard.classList.add('hidden');
+    }
+
+    buffHandicap.classList.toggle('hidden', !state.hasHandicapPermit);
+  }
+
   function updateObjectiveHUD() {
-    if (!state.level) return;
+    if (!state.level || !state.floor) return;
+    var floor = state.floor;
     hudLevel.textContent = String(state.levelNum);
     hudLevelName.textContent = state.level.name;
-    hudStats.textContent = 'Wolne miejsca: ' + state.level.freeSpotsCount + ' / ' + state.level.bays.length;
+
+    if (state.level.isMultiFloor) {
+      hudFloorBadge.textContent = floor.floorLabel;
+      hudFloorBadge.classList.remove('hidden');
+    } else {
+      hudFloorBadge.classList.add('hidden');
+    }
+
+    var handicapNote = floor.handicapFreeCount > 0 ? ' • ♿: ' + floor.handicapFreeCount : '';
+    if (state.level.isMultiFloor) {
+      hudStats.textContent =
+        'Wolne na piętrze: ' + floor.freeSpotsCount + ' (razem: ' + state.level.totalFreeSpots + ')' + handicapNote;
+    } else {
+      hudStats.textContent = 'Wolne miejsca: ' + floor.freeSpotsCount + ' / ' + floor.bays.length + handicapNote;
+    }
 
     if (state.mode === 'ENTERING') {
       if (!state.hasTicket) {
@@ -305,12 +404,23 @@
     } else if (state.mode === 'SEARCHING') {
       hudTicket.textContent = 'Aktywny';
       hudTicket.className = 'badge badge-ok';
-      hudObjective.textContent = 'Znajdź wolne miejsce i zaparkuj w liniach';
+      var hasUsableSpotHere =
+        floor.freeSpotsCount > 0 || (state.hasHandicapPermit && floor.handicapFreeCount > 0);
+      if (state.level.isMultiFloor && !hasUsableSpotHere) {
+        hudObjective.textContent = 'Brak wolnych miejsc tu — zjedź rampą na niższy poziom';
+      } else {
+        hudObjective.textContent = 'Znajdź wolne miejsce i zaparkuj (lub opłać postój w Kasie)';
+      }
     } else if (state.mode === 'PARKED_EXITING') {
       if (!state.exitTicketInserted) {
-        hudTicket.textContent = 'Do wyjazdu';
+        hudTicket.textContent = state.stayPaid ? 'Opłacono postój' : 'Do wyjazdu';
         hudTicket.className = 'badge badge-parked';
-        hudObjective.textContent = 'Podjedź do automatu WYJAZD i włóż bilet [E]';
+        if (state.activeFloorIdx !== state.level.exitFloorIdx) {
+          var targetLabel = state.level.floors[state.level.exitFloorIdx].floorLabel;
+          hudObjective.textContent = 'Jedź rampą na ' + targetLabel + ', gdzie znajduje się WYJAZD';
+        } else {
+          hudObjective.textContent = 'Podjedź do automatu WYJAZD i włóż bilet [E]';
+        }
       } else {
         hudTicket.textContent = 'Skasowany';
         hudTicket.className = 'badge badge-ok';
@@ -340,16 +450,54 @@
     }
   }
 
+  function spendBachmanns(cost, popupText) {
+    state.bachmanns = Math.max(0, state.bachmanns - cost);
+    updateBachmannHUD(-cost);
+    if (popupText && state.player) {
+      addPopup(state.player.x, state.player.y - 32, popupText, '#fde047');
+    }
+    if (state.bachmanns === 0 && state.player) {
+      addPopup(
+        state.player.x,
+        state.player.y - 54,
+        '0 Bachmannów! Zbierz żeton — każda kara = Policja!',
+        '#fca5a5'
+      );
+    }
+  }
+
   function loadLevel(levelNum) {
     state.levelNum = levelNum;
     state.level = PG.Levels.generateLevel(levelNum);
-    state.player = new PG.Entities.PlayerCar(state.level.playerSpawn);
-    state.aiCars = PG.Entities.spawnTraffic(state.level);
-    state.pedestrians = PG.Entities.spawnPedestrians(state.level);
+
+    state.floorEntities = [];
+    for (var fi = 0; fi < state.level.floors.length; fi++) {
+      var fl = state.level.floors[fi];
+      state.floorEntities.push({
+        aiCars: PG.Entities.spawnTraffic(fl),
+        pedestrians: PG.Entities.spawnPedestrians(fl)
+      });
+    }
+
+    state.activeFloorIdx = state.level.entryFloorIdx;
+    state.floor = state.level.floors[state.activeFloorIdx];
+    state.aiCars = state.floorEntities[state.activeFloorIdx].aiCars;
+    state.pedestrians = state.floorEntities[state.activeFloorIdx].pedestrians;
+
+    state.player = new PG.Entities.PlayerCar(state.floor.playerSpawn);
     state.policeSeq = null;
     state.hasTicket = false;
     state.exitTicketInserted = false;
     state.hasParked = false;
+    state.stayPaid = false;
+    state.hasHandicapPermit = false;
+    state.handicapWarnCooldown = 0;
+    state.pedGuardHornCooldown = 0;
+    state.kasaOpen = false;
+    state.activeKasa = null;
+    state.kasaSuppressedId = null;
+    state.rampCooldown = 0;
+    state.floorTransition = null;
     state.parkingBay = null;
     state.parkingProgress = 0;
     state.hornPulseTimer = 0;
@@ -361,12 +509,184 @@
     state.mode = 'ENTERING';
     state.paused = false;
 
+    kasaModal.classList.add('hidden');
     policeVignette.classList.remove('active');
     PG.Audio.stopPoliceSiren();
 
     renderer.resetCamera(state.player.x, state.player.y - 40);
     updateBachmannHUD(0);
+    updateBuffsHUD();
     updateObjectiveHUD();
+  }
+
+  function switchFloor(targetFloorIdx, arrivalSpawn) {
+    if (!state.level || !state.level.floors[targetFloorIdx]) return;
+    state.activeFloorIdx = targetFloorIdx;
+    state.floor = state.level.floors[targetFloorIdx];
+    state.aiCars = state.floorEntities[targetFloorIdx].aiCars;
+    state.pedestrians = state.floorEntities[targetFloorIdx].pedestrians;
+
+    state.player.x = arrivalSpawn.x;
+    state.player.y = arrivalSpawn.y;
+    state.player.angle = arrivalSpawn.angle;
+    state.player.speed = Math.min(Math.abs(state.player.speed), 110);
+
+    state.rampCooldown = 0.85;
+    state.parkingBay = null;
+    state.parkingProgress = 0;
+    state.kasaSuppressedId = null;
+    state.particles = [];
+    state.popups = [];
+    state.floorTransition = {
+      timer: 0.45,
+      duration: 0.45,
+      label: state.floor.floorLabel
+    };
+
+    PG.Audio.playRamp();
+    renderer.resetCamera(state.player.x, state.player.y);
+    updateObjectiveHUD();
+  }
+
+  function renderKasaItems() {
+    var kasa = state.activeKasa;
+    if (!kasa) return;
+    kasaBalance.textContent = String(state.bachmanns);
+    kasaItemsList.innerHTML = '';
+
+    var floorLabel = state.floor ? state.floor.floorLabel : 'Parking';
+    if (kasa.items.length < 3) {
+      kasaSubtitle.textContent =
+        floorLabel + ' — w tej kasie dostępne są wybrane usługi (' + kasa.items.length + ' z 3).';
+    } else {
+      kasaSubtitle.textContent = floorLabel + ' — pełna obsługa parkingu.';
+    }
+
+    for (var i = 0; i < kasa.items.length; i++) {
+      var itemId = kasa.items[i];
+      var item = KASA_CATALOG[itemId];
+      if (!item) continue;
+
+      var row = document.createElement('div');
+      row.className = 'kasa-item';
+
+      var info = document.createElement('div');
+      info.className = 'kasa-item-info';
+
+      var title = document.createElement('div');
+      title.className = 'kasa-item-title';
+      title.textContent = item.title;
+
+      var desc = document.createElement('div');
+      desc.className = 'kasa-item-desc';
+      desc.textContent = item.desc;
+
+      info.appendChild(title);
+      info.appendChild(desc);
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kasa-buy-btn';
+
+      var alreadyStay = itemId === 'pay_stay' && (state.stayPaid || state.hasParked);
+      var notEnough = state.bachmanns < item.cost;
+
+      if (alreadyStay) {
+        btn.textContent = state.hasParked ? 'Zaparkowano' : 'Opłacono';
+        btn.disabled = true;
+      } else {
+        btn.textContent = 'Kup (' + item.cost + ' B)';
+        btn.disabled = notEnough;
+      }
+
+      (function (selectedId) {
+        btn.addEventListener('click', function () {
+          buyKasaItem(selectedId);
+        });
+      })(itemId);
+
+      row.appendChild(info);
+      row.appendChild(btn);
+      kasaItemsList.appendChild(row);
+    }
+
+    if (kasa.items.length < 3) {
+      var note = document.createElement('div');
+      note.className = 'kasa-limited-note';
+      note.textContent = 'Pozostałe usługi znajdziesz w kasach na innych poziomach.';
+      kasaItemsList.appendChild(note);
+    }
+  }
+
+  function buyKasaItem(itemId) {
+    var item = KASA_CATALOG[itemId];
+    if (!item || !state.kasaOpen) return;
+    if (state.bachmanns < item.cost) {
+      kasaFeedback.className = 'kasa-feedback warn';
+      kasaFeedback.textContent = 'Za mało Bachmannów!';
+      return;
+    }
+
+    if (itemId === 'pay_stay') {
+      if (state.stayPaid || state.hasParked) return;
+      spendBachmanns(item.cost, 'Postój opłacony!');
+      state.stayPaid = true;
+      if (state.mode === 'SEARCHING') {
+        state.mode = 'PARKED_EXITING';
+      }
+      kasaFeedback.className = 'kasa-feedback';
+      kasaFeedback.textContent = 'Postój opłacony! Możesz teraz kierować się do WYJAZDU.';
+      updateObjectiveHUD();
+    } else if (itemId === 'ac_policy') {
+      spendBachmanns(item.cost, 'Polisa AC aktywna (1 min)!');
+      state.acTimer += 60;
+      kasaFeedback.className = 'kasa-feedback';
+      kasaFeedback.textContent = 'Polisa AC aktywna na 1 minutę!';
+      updateBuffsHUD();
+    } else if (itemId === 'ped_guard') {
+      spendBachmanns(item.cost, 'Ochrona pieszych (1 min)!');
+      state.pedGuardTimer += 60;
+      kasaFeedback.className = 'kasa-feedback';
+      kasaFeedback.textContent = 'Ochrona pieszych aktywna na 1 minutę!';
+      updateBuffsHUD();
+    }
+
+    if (state.bachmanns === 0) {
+      kasaFeedback.className = 'kasa-feedback warn';
+      kasaFeedback.textContent += ' Uwaga: masz 0 Bachmannów — zbierz żeton, bo kolejna kara wezwie Policję!';
+    }
+
+    PG.Audio.playPurchase();
+    renderKasaItems();
+  }
+
+  function openKasaModal(kasa) {
+    if (state.kasaOpen || !kasa) return;
+    state.kasaOpen = true;
+    state.activeKasa = kasa;
+    state.paused = true;
+    clearKeys();
+    if (state.player) {
+      state.player.speed = 0;
+    }
+    PG.Audio.updateEngine(0, false);
+    actionPrompt.classList.add('hidden');
+    kasaFeedback.className = 'kasa-feedback';
+    kasaFeedback.textContent = '';
+    renderKasaItems();
+    kasaModal.classList.remove('hidden');
+  }
+
+  function closeKasaModal() {
+    if (!state.kasaOpen) return;
+    if (state.activeKasa) {
+      state.kasaSuppressedId = state.activeKasa.id;
+    }
+    state.kasaOpen = false;
+    state.activeKasa = null;
+    state.paused = false;
+    clearKeys();
+    kasaModal.classList.add('hidden');
   }
 
   function showGameplayChrome(visible) {
@@ -382,6 +702,8 @@
     PG.Audio.init();
     state.bachmanns = 10;
     state.maxBachmanns = 10;
+    state.acTimer = 0;
+    state.pedGuardTimer = 0;
     state.totalParked = 0;
     state.totalCollected = 0;
     state.totalCrashes = 0;
@@ -393,6 +715,7 @@
     arrestModal.classList.add('hidden');
     helpOverlay.classList.add('hidden');
     exitModal.classList.add('hidden');
+    kasaModal.classList.add('hidden');
     showGameplayChrome(true);
     loadLevel(1);
   }
@@ -400,6 +723,7 @@
   function exitGame() {
     state.mode = 'EXITED';
     state.paused = true;
+    state.kasaOpen = false;
     PG.Audio.stopPoliceSiren();
     PG.Audio.updateEngine(0, false);
     policeVignette.classList.remove('active');
@@ -408,6 +732,7 @@
     arrestModal.classList.add('hidden');
     helpOverlay.classList.add('hidden');
     startModal.classList.add('hidden');
+    kasaModal.classList.add('hidden');
     exitModal.classList.remove('hidden');
 
     try {
@@ -419,6 +744,7 @@
     exitModal.classList.add('hidden');
     state.paused = false;
     renderBestRecord();
+    renderLeaderboard(null);
     loadLevel(1);
     state.mode = 'MENU';
     showGameplayChrome(false);
@@ -433,12 +759,12 @@
   }
 
   function takeTicket() {
-    if (state.mode !== 'ENTERING' || state.hasTicket || !state.level) return;
-    if (!PG.Physics.pointInRect(state.player.x, state.player.y, state.level.entryGate.ticketZone)) {
+    if (state.mode !== 'ENTERING' || state.hasTicket || !state.floor || !state.floor.entryGate) return;
+    if (!PG.Physics.pointInRect(state.player.x, state.player.y, state.floor.entryGate.ticketZone)) {
       return;
     }
     state.hasTicket = true;
-    state.level.entryGate.state = 'opening';
+    state.floor.entryGate.state = 'opening';
     PG.Audio.playTicket();
     PG.Audio.playBarrier();
     addPopup(state.player.x, state.player.y - 34, 'Bilet pobrany!', '#7dd3fc');
@@ -447,12 +773,12 @@
   }
 
   function insertExitTicket() {
-    if (state.mode !== 'PARKED_EXITING' || state.exitTicketInserted || !state.level) return;
-    if (!PG.Physics.pointInRect(state.player.x, state.player.y, state.level.exitGate.ticketZone)) {
+    if (state.mode !== 'PARKED_EXITING' || state.exitTicketInserted || !state.floor || !state.floor.exitGate) return;
+    if (!PG.Physics.pointInRect(state.player.x, state.player.y, state.floor.exitGate.ticketZone)) {
       return;
     }
     state.exitTicketInserted = true;
-    state.level.exitGate.state = 'opening';
+    state.floor.exitGate.state = 'opening';
     PG.Audio.playTicket();
     PG.Audio.playBarrier();
     addPopup(state.player.x, state.player.y - 34, 'Bilet włożony! Wyjazd otwarty!', '#4ade80');
@@ -460,11 +786,34 @@
     updateObjectiveHUD();
   }
 
+  function findKasaAtPlayer() {
+    if (!state.floor || !state.floor.payStations || !state.player) return null;
+    for (var i = 0; i < state.floor.payStations.length; i++) {
+      var ks = state.floor.payStations[i];
+      if (PG.Physics.pointInRect(state.player.x, state.player.y, ks.zone)) {
+        return ks;
+      }
+    }
+    return null;
+  }
+
   function handleGateAction() {
+    if (state.kasaOpen) return;
     if (state.mode === 'ENTERING' && !state.hasTicket) {
       takeTicket();
-    } else if (state.mode === 'PARKED_EXITING' && !state.exitTicketInserted) {
-      insertExitTicket();
+      return;
+    }
+    if (state.mode === 'PARKED_EXITING' && !state.exitTicketInserted && state.floor && state.floor.exitGate) {
+      if (PG.Physics.pointInRect(state.player.x, state.player.y, state.floor.exitGate.ticketZone)) {
+        insertExitTicket();
+        return;
+      }
+    }
+    if (state.mode === 'SEARCHING' || state.mode === 'PARKED_EXITING') {
+      var kasa = findKasaAtPlayer();
+      if (kasa) {
+        openKasaModal(kasa);
+      }
     }
   }
 
@@ -498,7 +847,7 @@
 
     lvlSummaryLevel.textContent = String(state.levelNum);
     lvlSummaryBachmanns.textContent = String(state.bachmanns);
-    lvlSummaryTime.textContent = formatTime(state.levelTime);
+    lvlSummaryTime.textContent = formatDuration(state.levelTime);
     lvlSummaryCrashes.textContent = String(state.levelCrashes);
     lvlSummaryPeds.textContent = String(state.levelPedHits);
     lvlNextPreview.textContent = state.level.nextPreview;
@@ -509,13 +858,15 @@
   function triggerPoliceArrest() {
     state.mode = 'ARRESTING';
     state.player.speed = 0;
+    state.kasaOpen = false;
+    kasaModal.classList.add('hidden');
     actionPrompt.classList.add('hidden');
     policeVignette.classList.add('active');
     PG.Audio.updateEngine(0, false);
     PG.Audio.startPoliceSiren();
     updateObjectiveHUD();
 
-    state.policeSeq = new PG.Entities.PoliceArrestSequence(state.level, state.player, function () {
+    state.policeSeq = new PG.Entities.PoliceArrestSequence(state.floor, state.player, function () {
       state.mode = 'GAME_OVER';
       PG.Audio.stopPoliceSiren();
       saveBestRecord();
@@ -544,6 +895,7 @@
   }
 
   function updateGate(gate, dt) {
+    if (!gate) return;
     if (gate.state === 'opening') {
       gate.openAmount = Math.min(1, gate.openAmount + dt * 1.9);
       if (gate.openAmount >= 1) {
@@ -558,7 +910,7 @@
   }
 
   function updateGameplay(dt) {
-    var level = state.level;
+    var floor = state.floor;
     var player = state.player;
     var P = PG.Physics;
 
@@ -566,52 +918,111 @@
     if (state.hornPulseTimer > 0) {
       state.hornPulseTimer = Math.max(0, state.hornPulseTimer - dt);
     }
+    if (state.rampCooldown > 0) {
+      state.rampCooldown = Math.max(0, state.rampCooldown - dt);
+    }
+    if (state.handicapWarnCooldown > 0) {
+      state.handicapWarnCooldown = Math.max(0, state.handicapWarnCooldown - dt);
+    }
+    if (state.pedGuardHornCooldown > 0) {
+      state.pedGuardHornCooldown = Math.max(0, state.pedGuardHornCooldown - dt);
+    }
+    if (state.acTimer > 0) {
+      state.acTimer = Math.max(0, state.acTimer - dt);
+    }
+    if (state.pedGuardTimer > 0) {
+      state.pedGuardTimer = Math.max(0, state.pedGuardTimer - dt);
+    }
+    if (state.floorTransition && state.floorTransition.timer > 0) {
+      state.floorTransition.timer = Math.max(0, state.floorTransition.timer - dt);
+    }
 
-    updateGate(level.entryGate, dt);
-    updateGate(level.exitGate, dt);
+    updateBuffsHUD();
 
-    // Ruch aut AI i pieszych
+    updateGate(floor.entryGate, dt);
+    updateGate(floor.exitGate, dt);
+
+    // Ruch aut AI i pieszych na aktywnym poziomie
     for (var a = 0; a < state.aiCars.length; a++) {
-      state.aiCars[a].update(dt, player, state.aiCars, state.pedestrians, level);
+      state.aiCars[a].update(dt, player, state.aiCars, state.pedestrians, floor);
     }
     for (var p = 0; p < state.pedestrians.length; p++) {
       state.pedestrians[p].update(dt, player);
     }
 
     // Aktualizacja auta gracza
-    player.update(dt, keys, level, state.aiCars, state.pedestrians, {
-      onCarCrash: function (cx, cy) {
-        state.levelCrashes += 1;
-        state.totalCrashes += 1;
-        PG.Audio.playCarCrash();
-        renderer.addShake(11);
-        spawnParticles(cx, cy, '#fb923c', 14);
-        addBachmanns(-1, cx, cy, '-1 Bachmann!');
+    player.update(
+      dt,
+      keys,
+      floor,
+      state.aiCars,
+      state.pedestrians,
+      {
+        onCarCrash: function (cx, cy) {
+          state.levelCrashes += 1;
+          state.totalCrashes += 1;
+          PG.Audio.playCarCrash();
+          renderer.addShake(11);
+          spawnParticles(cx, cy, '#fb923c', 14);
+          addBachmanns(-1, cx, cy, '-1 Bachmann!');
+        },
+        onOtherCarHit: function (cx, cy) {
+          PG.Audio.playSoftBump();
+          renderer.addShake(5);
+          spawnParticles(cx, cy, '#93c5fd', 8);
+          addPopup(cx, cy - 28, 'Inne auto — 0 B!', '#93c5fd');
+        },
+        onAcProtectedCrash: function (cx, cy) {
+          PG.Audio.playSoftBump();
+          renderer.addShake(5);
+          spawnParticles(cx, cy, '#facc15', 10);
+          addPopup(cx, cy - 28, 'Polisa AC — 0 B!', '#fde047');
+        },
+        onBarrierCrash: function (cx, cy) {
+          state.levelCrashes += 1;
+          state.totalCrashes += 1;
+          PG.Audio.playCarCrash();
+          renderer.addShake(11);
+          spawnParticles(cx, cy, '#f87171', 14);
+          addBachmanns(-1, cx, cy, '-1 Bachmann (Szlaban)!');
+        },
+        onPedestrianHit: function (ped) {
+          state.levelPedHits += 1;
+          state.totalPedHits += 1;
+          PG.Audio.playPedestrianHit();
+          renderer.addShake(16);
+          spawnParticles(ped.x, ped.y, '#ef4444', 18);
+          addBachmanns(-2, ped.x, ped.y, '-2 Bachmanny!');
+        },
+        onPedGuardTrigger: function () {
+          if (state.pedGuardHornCooldown <= 0) {
+            state.pedGuardHornCooldown = 1.0;
+            state.hornPulseTimer = 0.28;
+            PG.Audio.playHorn();
+            addPopup(player.x, player.y - 34, 'Ochrona pieszych!', '#4ade80');
+          }
+        },
+        onTokenCollect: function (token) {
+          state.totalCollected += 1;
+          PG.Audio.playCoin();
+          spawnParticles(token.x, token.y, '#facc15', 14);
+          addBachmanns(2, token.x, token.y, '+2 Bachmanny!');
+          saveBestRecord();
+        },
+        onHandicapBoxCollect: function (box) {
+          state.hasHandicapPermit = true;
+          PG.Audio.playParked();
+          spawnParticles(box.x, box.y, '#60a5fa', 16);
+          addPopup(box.x, box.y - 30, 'Karta Inwalidy ♿!', '#93c5fd');
+          updateBuffsHUD();
+          updateObjectiveHUD();
+        }
       },
-      onBarrierCrash: function (cx, cy) {
-        state.levelCrashes += 1;
-        state.totalCrashes += 1;
-        PG.Audio.playCarCrash();
-        renderer.addShake(11);
-        spawnParticles(cx, cy, '#f87171', 14);
-        addBachmanns(-1, cx, cy, '-1 Bachmann (Szlaban)!');
-      },
-      onPedestrianHit: function (ped) {
-        state.levelPedHits += 1;
-        state.totalPedHits += 1;
-        PG.Audio.playPedestrianHit();
-        renderer.addShake(16);
-        spawnParticles(ped.x, ped.y, '#ef4444', 18);
-        addBachmanns(-2, ped.x, ped.y, '-2 Bachmanny!');
-      },
-      onTokenCollect: function (token) {
-        state.totalCollected += 1;
-        PG.Audio.playCoin();
-        spawnParticles(token.x, token.y, '#facc15', 14);
-        addBachmanns(2, token.x, token.y, '+2 Bachmanny!');
-        saveBestRecord();
+      {
+        acActive: state.acTimer > 0,
+        pedGuardActive: state.pedGuardTimer > 0
       }
-    });
+    );
 
     if (state.mode === 'ARRESTING' || state.mode === 'GAME_OVER') {
       return;
@@ -632,41 +1043,90 @@
     }
     PG.Audio.updateEngine(Math.abs(player.speed) / player.maxForward, true);
 
+    // Kasa Parkingowa (podczas SEARCHING lub PARKED_EXITING)
+    var kasaNear = (state.mode === 'SEARCHING' || state.mode === 'PARKED_EXITING')
+      ? findKasaAtPlayer()
+      : null;
+
+    if (!kasaNear && state.kasaSuppressedId) {
+      state.kasaSuppressedId = null;
+    }
+    if (kasaNear && state.kasaSuppressedId !== kasaNear.id) {
+      openKasaModal(kasaNear);
+      return;
+    }
+
+    // Rampy międzypoziomowe
+    if (state.rampCooldown <= 0 && (state.mode === 'SEARCHING' || state.mode === 'PARKED_EXITING')) {
+      for (var ri = 0; ri < floor.ramps.length; ri++) {
+        var rmp = floor.ramps[ri];
+        if (P.pointInRect(player.x, player.y, rmp.triggerRect)) {
+          var targetFloor = state.level.floors[rmp.targetFloor];
+          var returnRamp = null;
+          for (var rr = 0; rr < targetFloor.ramps.length; rr++) {
+            if (targetFloor.ramps[rr].targetFloor === state.activeFloorIdx) {
+              returnRamp = targetFloor.ramps[rr];
+              break;
+            }
+          }
+          if (returnRamp) {
+            switchFloor(rmp.targetFloor, returnRamp.spawnPoint);
+            return;
+          }
+        }
+      }
+    }
+
     // Logika etapów poziomu
     if (state.mode === 'ENTERING') {
-      var inTicketZone = P.pointInRect(player.x, player.y, level.entryGate.ticketZone);
+      var inTicketZone = floor.entryGate && P.pointInRect(player.x, player.y, floor.entryGate.ticketZone);
       ticketScreenText.textContent = 'AVISTA PARKING';
       ticketActionLabel.textContent = 'POBIERZ BILET';
       actionPrompt.classList.toggle('hidden', state.hasTicket || !inTicketZone);
 
-      if (state.hasTicket && player.y < level.entryGate.passLineY) {
+      if (state.hasTicket && floor.entryGate && player.y < floor.entryGate.passLineY) {
         state.mode = 'SEARCHING';
         updateObjectiveHUD();
       }
     } else if (state.mode === 'SEARCHING') {
-      actionPrompt.classList.add('hidden');
-      if (level.entryGate.state === 'open' && player.y < level.entryGate.passLineY - 52) {
-        level.entryGate.state = 'closing';
+      if (kasaNear) {
+        ticketScreenText.textContent = 'KASA PARKINGOWA';
+        ticketActionLabel.textContent = 'OTWÓRZ KASĘ';
+        actionPrompt.classList.remove('hidden');
+      } else {
+        actionPrompt.classList.add('hidden');
+      }
+
+      if (floor.entryGate && floor.entryGate.state === 'open' && player.y < floor.entryGate.passLineY - 52) {
+        floor.entryGate.state = 'closing';
       }
 
       // Sprawdzanie zaparkowania na dowolnym wolnym miejscu
       var matchedBay = null;
-      for (var b = 0; b < level.bays.length; b++) {
-        var bay = level.bays[b];
+      for (var b = 0; b < floor.bays.length; b++) {
+        var bay = floor.bays[b];
         if (bay.occupied) continue;
         var align = P.checkParkingAlignment(player, bay);
         if (align.ready) {
+          if (bay.isHandicap && !state.hasHandicapPermit) {
+            if (state.handicapWarnCooldown <= 0) {
+              state.handicapWarnCooldown = 2.0;
+              addPopup(bay.x, bay.y - 36, 'Wymagana Karta Inwalidy (♿)!', '#fca5a5');
+            }
+            continue;
+          }
           matchedBay = bay;
           break;
         }
       }
 
       if (matchedBay) {
+        var parkDur = matchedBay.isHandicap ? 0.55 : 0.75;
         if (state.parkingBay && state.parkingBay.id === matchedBay.id) {
-          state.parkingProgress += dt / 0.75;
+          state.parkingProgress += dt / parkDur;
         } else {
           state.parkingBay = matchedBay;
-          state.parkingProgress = dt / 0.75;
+          state.parkingProgress = dt / parkDur;
         }
 
         if (state.parkingProgress >= 1) {
@@ -690,12 +1150,25 @@
         }
       }
     } else if (state.mode === 'PARKED_EXITING') {
-      var inExitZone = P.pointInRect(player.x, player.y, level.exitGate.ticketZone);
-      ticketScreenText.textContent = 'WYJAZD — KASA';
-      ticketActionLabel.textContent = 'WŁÓŻ BILET';
-      actionPrompt.classList.toggle('hidden', state.exitTicketInserted || !inExitZone);
+      var inExitZone = floor.exitGate && P.pointInRect(player.x, player.y, floor.exitGate.ticketZone);
+      if (inExitZone && !state.exitTicketInserted) {
+        ticketScreenText.textContent = 'WYJAZD — KASA';
+        ticketActionLabel.textContent = 'WŁÓŻ BILET';
+        actionPrompt.classList.remove('hidden');
+      } else if (kasaNear) {
+        ticketScreenText.textContent = 'KASA PARKINGOWA';
+        ticketActionLabel.textContent = 'OTWÓRZ KASĘ';
+        actionPrompt.classList.remove('hidden');
+      } else {
+        actionPrompt.classList.add('hidden');
+      }
 
-      if (state.exitTicketInserted && player.y > level.exitGate.passLineY && level.exitGate.openAmount > 0.65) {
+      if (
+        floor.exitGate &&
+        state.exitTicketInserted &&
+        player.y > floor.exitGate.passLineY &&
+        floor.exitGate.openAmount > 0.65
+      ) {
         completeLevel();
       }
     }
@@ -726,15 +1199,14 @@
     lastTime = timestamp;
     state.time += dt;
 
-    if (!state.paused && state.level) {
+    if (!state.paused && state.level && state.floor) {
       if (state.mode === 'ENTERING' || state.mode === 'SEARCHING' || state.mode === 'PARKED_EXITING') {
         updateGameplay(dt);
       } else if (state.mode === 'ARRESTING' && state.policeSeq) {
         state.policeSeq.update(dt);
       } else if (state.mode === 'MENU') {
-        // Delikatny ruch w tle na ekranie startowym
         for (var a = 0; a < state.aiCars.length; a++) {
-          state.aiCars[a].update(dt, state.player, state.aiCars, state.pedestrians, state.level);
+          state.aiCars[a].update(dt, state.player, state.aiCars, state.pedestrians, state.floor);
         }
         for (var p = 0; p < state.pedestrians.length; p++) {
           state.pedestrians[p].update(dt, state.player);
@@ -757,6 +1229,22 @@
     }
 
     var code = e.code;
+    if (code === 'Escape') {
+      if (state.kasaOpen) {
+        closeKasaModal();
+        e.preventDefault();
+      } else if (!helpOverlay.classList.contains('hidden')) {
+        helpOverlay.classList.add('hidden');
+        state.paused = false;
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (state.kasaOpen) {
+      return;
+    }
+
     if (code === 'ArrowUp' || code === 'KeyW') {
       keys.up = true;
       e.preventDefault();
@@ -801,7 +1289,7 @@
   });
 
   global.addEventListener('blur', function () {
-    keys.up = keys.down = keys.left = keys.right = keys.handbrake = false;
+    clearKeys();
   });
 
   global.addEventListener('resize', function () {
@@ -815,6 +1303,7 @@
   btnExitFromArrest.addEventListener('click', exitGame);
   btnBackToMenu.addEventListener('click', returnToMenu);
   btnTakeTicket.addEventListener('click', handleGateAction);
+  btnCloseKasa.addEventListener('click', closeKasaModal);
   scoreSaveForm.addEventListener('submit', handleSaveScore);
 
   btnMute.addEventListener('click', function () {
@@ -824,6 +1313,7 @@
   });
 
   btnHelp.addEventListener('click', function () {
+    if (state.kasaOpen) return;
     state.paused = true;
     PG.Audio.updateEngine(0, false);
     helpOverlay.classList.remove('hidden');
@@ -834,8 +1324,9 @@
     state.paused = false;
   });
 
-  // Inicjalizacja podglądu parkingu w tle menu startowego
+  // Inicjalizacja podglądu parkingu i rankingu na ekranie startowym
   renderBestRecord();
+  renderLeaderboard(null);
   loadLevel(1);
   state.mode = 'MENU';
   showGameplayChrome(false);
