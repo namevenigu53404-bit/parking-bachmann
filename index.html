@@ -1,423 +1,253 @@
 <!DOCTYPE html>
 <html lang="pl">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <title>Parking Bachmann — Symulator Parkingu</title>
-  <link rel="stylesheet" href="style.css" />
-  <script defer src="js/audio.js"></script>
-  <script defer src="js/physics.js"></script>
-  <script defer src="js/levels.js"></script>
-  <script defer src="js/entities.js"></script>
-  <script defer src="js/renderer.js"></script>
-  <script defer src="js/config.js"></script>
-  <script defer src="js/leaderboard.js"></script>
-  <script defer src="js/game.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e14">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Labirynt Sokobana — Ucieczka ze Skrzyniami</title>
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <canvas id="gameCanvas"></canvas>
-
-  <!-- Nakładka policyjna przy aresztowaniu -->
-  <div id="policeVignette" aria-hidden="true"></div>
-
-  <!-- Główny HUD -->
-  <header id="hud" class="hidden">
-    <div class="hud-left">
-      <div class="hud-card level-card">
-        <div class="hud-label">POZIOM <span id="hudLevel">1</span></div>
-        <div id="hudLevelName" class="hud-title">Mały Parking</div>
-        <div id="hudFloorBadge" class="floor-badge hidden">Parter (0)</div>
-        <div id="hudStats" class="hud-sub">Wolne miejsca: ?</div>
-      </div>
-
-      <div class="hud-card objective-card">
-        <div class="ticket-row">
-          <span class="hud-label">BILET:</span>
-          <span id="hudTicket" class="badge badge-pending">Brak</span>
-        </div>
-        <div id="hudObjective" class="objective-text">Podjedź pod automat i pobierz bilet</div>
-      </div>
-    </div>
-
-    <div class="hud-center">
-      <div id="hudBachmannBox" class="bachmann-pill">
-        <div class="bachmann-coin" aria-hidden="true">
-          <img src="assets/bachmann-logo.png" alt="SB" class="coin-logo" />
-        </div>
-        <div class="bachmann-info">
-          <span class="bachmann-label">BACHMANNY</span>
-          <span id="hudBachmanns" class="bachmann-count">10</span>
-        </div>
-      </div>
-      <div id="activeBuffs" class="active-buffs">
-        <div id="buffAc" class="buff-pill buff-ac hidden">🛡️ AC <span id="buffAcTime">1:00</span></div>
-        <div id="buffPedGuard" class="buff-pill buff-ped hidden">🚶 Ochrona <span id="buffPedGuardTime">1:00</span></div>
-        <div id="buffHandicap" class="buff-pill buff-handicap hidden">♿ Karta Inwalidy</div>
-      </div>
-    </div>
-
-    <div class="hud-right">
-      <button id="btnTouchToggle" class="icon-btn" type="button" title="Włącz / wyłącz joystick dotykowy">🕹️</button>
-      <button id="btnMute" class="icon-btn" type="button" title="Wycisz / Włącz dźwięk (M)">🔊</button>
-      <button id="btnHelp" class="icon-btn" type="button" title="Zasady gry">?</button>
-    </div>
-  </header>
-
-  <!-- Podpowiedź akcji przy automacie / szlabanie (styl Scheidt & Bachmann) -->
-  <div id="actionPrompt" class="hidden">
-    <button id="btnTakeTicket" class="sb-terminal-btn" type="button">
-      <div class="sb-head">
-        <div class="sb-screen">
-          <span id="ticketScreenText">AVISTA PARKING</span>
-        </div>
-        <div class="sb-keys-row" aria-hidden="true">
-          <span></span><span></span><span></span><span></span><span></span>
-        </div>
-        <div class="sb-intercom-tag" aria-hidden="true">INTERCOM</div>
-        <div class="sb-ticket-slot" aria-hidden="true"></div>
-        <div class="sb-silver-button" aria-hidden="true"></div>
-        <div id="ticketActionLabel" class="sb-action-badge">POBIERZ BILET</div>
-        <div class="sb-hotkey-hint">Naciśnij <span class="key-cap">E</span> lub <span class="key-cap">SPACJA</span></div>
-      </div>
-      <div class="sb-foot">SCHEIDT &amp; BACHMANN</div>
-    </button>
-  </div>
-
-  <!-- Prędkościomierz i bieg -->
-  <div id="speedPanel" class="hidden">
-    <div id="hudGear" class="gear-badge">N</div>
-    <div class="speed-readout">
-      <span id="hudSpeed">0</span>
-      <span class="speed-unit">km/h</span>
-    </div>
-  </div>
-
-  <!-- Dolny pasek sterowania -->
-  <div id="controlsHint" class="hidden">
-    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Strzałki — Jazda</span>
-    <span><kbd>Spacja</kbd> — Hamulec / Bilet</span>
-    <span><kbd>E</kbd> — Bilet / Kasa</span>
-    <span><kbd>H</kbd> — Klakson</span>
-    <span><kbd>M</kbd> — Dźwięk</span>
-  </div>
-
-  <!-- Sterowanie dotykowe (Wariant B: Joystick + Hamulec i Klakson) -->
-  <div id="touchControls" class="hidden" aria-label="Sterowanie dotykowe">
-    <div id="joyZone" class="joy-zone">
-      <div id="joyBase" class="joy-base">
-        <span class="joy-dir joy-up" aria-hidden="true">▲</span>
-        <span class="joy-dir joy-down" aria-hidden="true">▼</span>
-        <span class="joy-dir joy-left" aria-hidden="true">◀</span>
-        <span class="joy-dir joy-right" aria-hidden="true">▶</span>
-        <div id="joyKnob" class="joy-knob"></div>
-      </div>
-    </div>
-    <div class="touch-actions">
-      <button id="btnTouchHorn" class="touch-btn touch-btn-horn" type="button" aria-label="Klakson">
-        <span class="touch-btn-icon">📯</span>
-        <span class="touch-btn-label">KLAKSON</span>
-      </button>
-      <button id="btnTouchBrake" class="touch-btn touch-btn-brake" type="button" aria-label="Hamulec">
-        <span class="touch-btn-icon">🛑</span>
-        <span class="touch-btn-label">HAMULEC</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- Kasa Parkingowa (styl automatu Scheidt & Bachmann ze zdjęcia) -->
-  <div id="kasaModal" class="modal-backdrop hidden">
-    <div class="sb-paystation-cabinet">
-      <div class="sb-paystation-faceplate">
-        <div class="sb-ps-left">
-          <div class="sb-ps-screen">
-            <div class="sb-ps-topbar">
-              <span>AVISTA PARKING</span>
-              <span>SCHEIDT &amp; BACHMANN</span>
-            </div>
-            <div class="sb-ps-green-banner">Proszę wybrać usługę</div>
-            <div class="sb-ps-screen-body">
-              <div class="sb-ps-balance-bar">
-                <span>Twoje Bachmanny:</span>
-                <span class="sb-ps-balance-pill">
-                  <img src="assets/bachmann-logo.png" alt="SB" class="sb-ps-coin-mini" />
-                  <strong id="kasaBalance">10</strong>
-                </span>
-              </div>
-              <p id="kasaSubtitle" class="sb-ps-subtitle">Wybierz usługę z ekranu dotykowego:</p>
-              <div id="kasaItemsList" class="sb-ps-items"></div>
-              <div id="kasaFeedback" class="kasa-feedback"></div>
-            </div>
-          </div>
-
-          <div class="sb-ps-ticket-module">
-            <div class="sb-ps-blue-tag">WPROWADŹ BILET / Insert your ticket here</div>
-            <div class="sb-ps-ticket-slot"></div>
-          </div>
-        </div>
-
-        <div class="sb-ps-right">
-          <div class="sb-ps-top-devices">
-            <div class="sb-ps-coins-col">
-              <div class="sb-ps-speaker" aria-hidden="true"></div>
-              <div class="sb-ps-coin-row">
-                <span class="sb-ps-blue-tag-sm">MONETY / Coins</span>
-                <span class="sb-ps-coin-slot"></span>
-              </div>
-              <div class="sb-ps-intercom-bar">INTERCOM • Obsługa</div>
-            </div>
-
-            <div class="sb-ps-contactless">
-              <div class="sb-ps-terminal-frame">
-                <div class="sb-ps-terminal-screen">ZBLIŻ KARTĘ</div>
-                <div class="sb-ps-terminal-keys" aria-hidden="true"></div>
-              </div>
-              <div class="sb-ps-blue-tag-sm">PŁATNOŚĆ ZBLIŻENIOWA</div>
-            </div>
-          </div>
-
-          <div class="sb-ps-mid-devices">
-            <div class="sb-ps-pricelist">
-              <div class="sb-ps-pricelist-head">
-                <span class="sb-ps-p-badge">P</span>
-                <span>Cennik opłat parkingowych</span>
-              </div>
-              <div class="sb-ps-pricelist-rows">
-                <div><span>Opłać postój</span><strong>5 B</strong></div>
-                <div><span>Polisa AC (1 min)</span><strong>10 B</strong></div>
-                <div><span>Ochrona pieszych</span><strong>10 B</strong></div>
-              </div>
-            </div>
-
-            <div class="sb-ps-banknotes">
-              <div class="sb-ps-bill-slot"></div>
-              <div class="sb-ps-blue-tag-sm">BANKNOTY</div>
-            </div>
-          </div>
-
-          <div class="sb-ps-change-tray">
-            <div class="sb-ps-blue-tag-sm">RESZTA / Change</div>
-            <div class="sb-ps-change-pocket"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="sb-ps-footer">
-        <div class="sb-ps-brand-row">
-          <span class="sb-ps-brand-text">SCHEIDT&amp;BACHMANN</span>
-          <img src="assets/bachmann-logo.png" alt="SB" class="sb-ps-logo" />
-        </div>
-        <button id="btnCloseKasa" class="secondary-btn sb-ps-close-btn" type="button">Wróć do jazdy (ESC)</button>
-        <div class="sb-ps-lock" aria-hidden="true"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Okno pomocy (zasady w trakcie gry) -->
-  <div id="helpOverlay" class="modal-backdrop hidden">
-    <div class="modal-card modal-compact">
-      <h2>Zasady Parkingu Bachmanna</h2>
-      <ul class="rules-list">
-        <li><span class="dot dot-blue"></span> Podjedź pod automat <strong>Scheidt &amp; Bachmann</strong> i naciśnij <kbd>E</kbd> lub <kbd>Spacja</kbd>, aby pobrać bilet.</li>
-        <li><span class="dot dot-green"></span> Znajdź wolne miejsce (przodem lub tyłem) i zaparkuj równo w liniach — otrzymasz <strong>+5 Bachmannów</strong>.</li>
-        <li><span class="dot dot-blue"></span> Szukaj niebieskich skrzynek <strong>♿</strong> — dają <strong>Kartę Inwalidy</strong>, która odblokowuje szersze miejsca dla inwalidów tuż przy wyjeździe!</li>
-        <li><span class="dot dot-amber"></span> Odwiedź <strong>Kasę Parkingową</strong>, by opłacić postój (<strong>5 B</strong>), kupić <strong>Polisę AC</strong> na 1 min (<strong>10 B</strong>) lub <strong>Ochronę pieszych</strong> na 1 min (<strong>10 B</strong>). Na różnych piętrach dostępne są różne zestawy usług!</li>
-        <li><span class="dot dot-amber"></span> Od 3. poziomu parking ma <strong>wiele poziomów</strong> i rampy zjazdowe — wyjazd może być na dolnym poziomie lub wymagać powrotu na Parter.</li>
-        <li><span class="dot dot-green"></span> Zbieraj żetony <strong>Bachmann</strong> leżące na parkingu — każdy daje <strong>+2 Bachmanny</strong>.</li>
-        <li><span class="dot dot-red"></span> Stłuczka z Twojej winy z zaparkowanym autem kosztuje <strong>-1 Bachmann</strong>. Uderzenie w zamknięty szlaban uszkadza ramię — przyjeżdża serwisant S&amp;B i naprawia je za <strong>-3 Bachmanny</strong>! Uderzenie przez inne jadące auto <strong>nie odejmuje</strong> Bachmannów.</li>
-        <li><span class="dot dot-red"></span> Potrącenie pieszego kosztuje <strong>-2 Bachmanny</strong> (chyba że masz aktywną Ochronę pieszych). Używaj klaksonu (<kbd>H</kbd>)!</li>
-        <li><span class="dot dot-police"></span> Gdy stracisz wszystkie Bachmanny (<strong>0</strong>), przyjeżdża <strong>Policja</strong> i Cię aresztuje!</li>
-      </ul>
-      <button id="btnCloseHelp" class="primary-btn" type="button">Wróć do gry</button>
-    </div>
-  </div>
-
-  <!-- Ekran startowy -->
-  <div id="startModal" class="modal-backdrop">
-    <div class="modal-card start-card">
-      <div class="modal-brand">SCHEIDT &amp; BACHMANN • PARKING</div>
-      <h1>Parking Bachmann</h1>
-      <p class="modal-lead">
-        Wjedź na parking, pobierz bilet przy szlabanie, korzystaj z Kasy Parkingowej i ramp wielopoziomowych, zbieraj żetony oraz Kartę Inwalidy!
-      </p>
-
-      <div class="token-showcase">
-        <div class="bachmann-coin coin-lg">
-          <img src="assets/bachmann-logo.png" alt="SB" class="coin-logo" />
-        </div>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">▣</span>
         <div>
-          <div class="showcase-title">Startujesz z <strong>10 Bachmannami</strong></div>
-          <div class="showcase-sub">Parkowanie: <span class="pos">+5</span> • Żeton: <span class="pos">+2</span> • Nowy poziom: <span class="pos">+10</span> • Auto z Twojej winy: <span class="neg">-1</span> • Szlaban (serwis S&amp;B): <span class="neg">-3</span> • Pieszy: <span class="neg">-2</span> (inne auto w Ciebie: <span class="pos">0</span>)</div>
+          <h1 class="brand-title">Labirynt Sokobana</h1>
+          <p class="brand-sub">Przesuwaj skrzynie, otwieraj bramę i uwalniaj uwięzione księżniczki (30 poziomów)</p>
         </div>
       </div>
+      <div class="topbar-actions">
+        <button id="btn-leaderboard" type="button" class="btn btn-primary">🏆 Top 10</button>
+        <button id="btn-levels" type="button" class="btn btn-secondary">Poziomy</button>
+        <button id="btn-mute" type="button" class="btn btn-secondary" aria-pressed="false">🔊 Dźwięk: wł.</button>
+      </div>
+    </header>
 
-      <div class="rules-grid">
-        <div class="rule-box">
-          <strong>1. Wjazd, rampy i wyjazd</strong>
-          <span>Pobierz bilet (<kbd>E</kbd> / <kbd>Spacja</kbd>). Uderzenie w zamknięty szlaban uszkadza go (naprawa S&amp;B: <strong>-3 B</strong>). Od 3. poziomu zjeżdżaj rampą na niższe poziomy!</span>
+    <main class="workspace">
+      <section class="board-panel" aria-label="Plansza labiryntu">
+        <div class="board-top-bar">
+          <div id="status-pill" class="status-pill status-unlocked">
+            Brama otwarta — utoruj drogę i uwolnij postać!
+          </div>
+          <div class="gate-preview-card" aria-label="Podgląd okienka bramy">
+            <div id="gate-window" class="gate-window">
+              <img id="gate-photo-img" src="assets/characters/princess1.jpg" alt="Księżniczka w okienku bramy">
+              <span class="gate-bars" aria-hidden="true"></span>
+            </div>
+            <div class="gate-preview-info">
+              <span class="gate-preview-label">Okienko bramy</span>
+              <span id="gate-caption" class="gate-caption is-waiting">Czeka przy wyjściu</span>
+            </div>
+          </div>
         </div>
-        <div class="rule-box">
-          <strong>2. Kasa Parkingowa</strong>
-          <span>Opłać postój (<strong>5 B</strong> — wyjazd bez parkowania), kup <strong>Polisę AC</strong> (<strong>10 B</strong> / 1 min) lub <strong>Ochronę pieszych</strong> (<strong>10 B</strong> / 1 min). Różne piętra mają różne kasy!</span>
+        <div id="gate-open-banner" class="gate-open-banner hidden" role="status" aria-live="polite">
+          🔓 Wszystkie przełączniki aktywne! Brama otwarta — wejdź do bramy, aby ukończyć poziom!
         </div>
-        <div class="rule-box">
-          <strong>3. Skrzynki ♿ i miejsca inwalidzkie</strong>
-          <span>Zbierz niebieską skrzynkę z symbolem wózka, aby parkować na szerokich miejscach dla inwalidów położonych blisko wyjazdu.</span>
+        <div class="canvas-frame">
+          <canvas id="game-canvas" width="600" height="440" aria-label="Gra Labirynt Sokobana"></canvas>
         </div>
-        <div class="rule-box">
-          <strong>4. Uwaga na Bachmanny</strong>
-          <span>Uderzenie innego auta w Ciebie nie zabiera Bachmannów, ale stłuczka z Twojej winy (-1) lub potrącenie pieszego (-2) przybliża patrol Policji!</span>
+      </section>
+
+      <aside class="sidebar" aria-label="Panel sterowania i statystyk">
+        <div class="card level-info-card">
+          <div class="level-header">
+            <span id="level-badge" class="level-badge">Poziom 1 / 30</span>
+            <span id="difficulty-badge" class="difficulty-badge diff-hard">Trudny</span>
+          </div>
+          <h2 id="level-name" class="level-name">Wąski Komin</h2>
+          <p id="level-clue" class="level-clue">
+            Pionowe korytarze są ciasne — zaplanuj trasę skrzyń, zanim zablokujesz przejście.
+          </p>
         </div>
+
+        <div class="card stats-grid" aria-label="Statystyki poziomu">
+          <div class="stat">
+            <span class="stat-label">Czas</span>
+            <span id="stat-time" class="stat-value stat-accent">00:00.0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Najl. czas</span>
+            <span id="stat-best-time" class="stat-value">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Ruchy</span>
+            <span id="stat-moves" class="stat-value">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Pchnięcia</span>
+            <span id="stat-pushes" class="stat-value">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Cel (Par)</span>
+            <span id="stat-par" class="stat-value">41</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Rekord</span>
+            <span id="stat-best" class="stat-value">—</span>
+          </div>
+        </div>
+
+        <div class="card controls-card">
+          <button id="btn-restart" type="button" class="btn btn-primary btn-full">↻ Zacznij od nowa (R)</button>
+          <button id="btn-level-leaderboard" type="button" class="btn btn-secondary btn-full">🏆 Wyniki tego poziomu</button>
+          <div class="btn-row">
+            <button id="btn-prev" type="button" class="btn btn-ghost">← Poprzedni</button>
+            <button id="btn-next" type="button" class="btn btn-ghost">Następny →</button>
+          </div>
+        </div>
+
+        <div class="card dpad-card" aria-label="Sterowanie dotykowe">
+          <div class="dpad-layout">
+            <div class="dpad">
+              <span class="dpad-spacer"></span>
+              <button type="button" class="dpad-btn" data-dir="up" aria-label="W górę">▲</button>
+              <span class="dpad-spacer"></span>
+              <button type="button" class="dpad-btn" data-dir="left" aria-label="W lewo">◀</button>
+              <button type="button" class="dpad-btn" data-dir="down" aria-label="W dół">▼</button>
+              <button type="button" class="dpad-btn" data-dir="right" aria-label="W prawo">▶</button>
+            </div>
+            <button id="btn-mobile-restart" type="button" class="btn btn-secondary mobile-quick-restart" aria-label="Zacznij od nowa">↻<br><span>Reset</span></button>
+          </div>
+        </div>
+
+        <div class="card legend-card">
+          <h3 class="legend-title">Legenda i sterowanie</h3>
+          <ul class="legend-list">
+            <li><span class="swatch swatch-box"></span> Skrzynia (pchnij przed sobą)</li>
+            <li><span class="swatch swatch-plate"></span> Przełącznik (dociśnij skrzynią)</li>
+            <li><span class="swatch swatch-exit-locked"></span> Brama z księżniczką za kratami</li>
+            <li><span class="swatch swatch-exit-open"></span> Otwarte wyjście — księżniczka uwolniona</li>
+          </ul>
+          <p class="keys-hint">
+            Sterowanie: <kbd>WASD</kbd> / <kbd>↑↓←→</kbd> / <kbd>R</kbd> / <kbd>[</kbd><kbd>]</kbd> • Telefon: przesuwaj palcem po planszy, stuknij pole lub użyj strzałek
+          </p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Modal wyboru poziomu -->
+  <div id="levels-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="levels-modal-title">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h2 id="levels-modal-title">Wybierz poziom labiryntu (1–30)</h2>
+        <button id="btn-close-levels" type="button" class="btn btn-ghost btn-icon" aria-label="Zamknij">✕</button>
+      </div>
+      <div id="levels-grid" class="levels-grid"></div>
+    </div>
+  </div>
+
+  <!-- Modal tabeli wyników online Top 10 (Supabase) -->
+  <div id="leaderboard-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="lb-modal-title">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h2 id="lb-modal-title">🏆 Top 10 — Najszybsze czasy</h2>
+        <button id="btn-close-leaderboard" type="button" class="btn btn-ghost btn-icon" aria-label="Zamknij">✕</button>
       </div>
 
-      <div id="bestRecord" class="record-banner">Najlepszy wynik: brak ukończonych gier</div>
+      <div class="lb-toolbar">
+        <button id="btn-lb-prev" type="button" class="btn btn-ghost btn-icon lb-nav-btn" aria-label="Poprzedni poziom">←</button>
+        <select id="lb-level-select" class="lb-select" aria-label="Wybierz poziom"></select>
+        <button id="btn-lb-next" type="button" class="btn btn-ghost btn-icon lb-nav-btn" aria-label="Następny poziom">→</button>
+        <button id="btn-lb-refresh" type="button" class="btn btn-secondary">↻ Odśwież</button>
+      </div>
 
-      <div class="leaderboard-box start-leaderboard-box">
-        <div class="leaderboard-title">AKTUALNA TABELA WYNIKÓW — TOP 10 <span id="startLeaderboardSource" class="leaderboard-source"></span></div>
-        <table class="leaderboard-table">
+      <div class="lb-status-row">
+        <span id="lb-mode-badge" class="mode-badge mode-local">Tryb lokalny</span>
+        <span class="lb-hint">Ranking sortowany od najkrótszego czasu (potem najmniejsza liczba ruchów).</span>
+      </div>
+
+      <div class="lb-table-wrap">
+        <table class="lb-table">
           <thead>
             <tr>
               <th>#</th>
               <th>Gracz</th>
-              <th>Poz.</th>
-              <th>Zapark.</th>
-              <th>Maks. B</th>
+              <th>Czas</th>
+              <th>Ruchy</th>
+              <th>Data</th>
             </tr>
           </thead>
-          <tbody id="startLeaderboardBody"></tbody>
+          <tbody id="lb-tbody"></tbody>
         </table>
-      </div>
-
-      <button id="btnStart" class="primary-btn" type="button">Rozpocznij jazdę</button>
-    </div>
-  </div>
-
-  <!-- Ekran ukończenia poziomu -->
-  <div id="levelModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-brand success-brand">WYJAZD ZALICZONY</div>
-      <h2>Poziom <span id="lvlSummaryLevel">1</span> ukończony!</h2>
-      <p class="modal-lead">Bilet skasowany, szlaban podniesiony. Czas na większy i bardziej zakręcony parking.</p>
-
-      <div class="level-bonus-badge">+10 Bachmannów — premia za ukończenie poziomu!</div>
-
-      <div class="stats-grid">
-        <div class="stat-tile">
-          <span class="stat-label">Bachmanny</span>
-          <strong id="lvlSummaryBachmanns" class="stat-val gold">11</strong>
-        </div>
-        <div class="stat-tile">
-          <span class="stat-label">Czas przejazdu</span>
-          <strong id="lvlSummaryTime" class="stat-val">0:42</strong>
-        </div>
-        <div class="stat-tile">
-          <span class="stat-label">Stłuczki i szlabany</span>
-          <strong id="lvlSummaryCrashes" class="stat-val">0</strong>
-        </div>
-        <div class="stat-tile">
-          <span class="stat-label">Potrąceni piesi</span>
-          <strong id="lvlSummaryPeds" class="stat-val">0</strong>
-        </div>
-      </div>
-
-      <div id="lvlNextPreview" class="next-preview">Następny poziom: Parking Osiedlowy</div>
-
-      <div class="modal-actions">
-        <button id="btnNextLevel" class="primary-btn" type="button">Następny poziom</button>
-        <button id="btnExitFromLevel" class="secondary-btn" type="button">Wyjdź z gry</button>
+        <p id="lb-empty" class="lb-empty">Ładowanie wyników...</p>
       </div>
     </div>
   </div>
 
-  <!-- Ekran aresztowania i rankingu (Game Over) -->
-  <div id="arrestModal" class="modal-backdrop hidden">
-    <div class="modal-card arrest-card">
-      <div class="police-strip">
-        <span class="siren-blue">POLICJA</span>
-        <span class="siren-red">ZATRZYMANIE</span>
-      </div>
-      <h2>ARESZTOWANY! KONIEC GRY</h2>
-      <div class="mugshot-card">
-        <div class="mugshot-frame">
-          <div class="mugshot-ruler" aria-hidden="true">
-            <span>190</span><span>180</span><span>170</span><span>160</span>
-          </div>
-          <img src="assets/zatrzymany.jpg" alt="Zatrzymany kierowca" class="mugshot-photo" />
-          <div class="mugshot-bars" aria-hidden="true"></div>
-          <div class="mugshot-stamp">ZATRZYMANY</div>
-          <div class="mugshot-placard">
-            <span class="mugshot-placard-dept">POLICJA • PARKING BACHMANN</span>
-            <strong class="mugshot-placard-title">ZATRZYMANY</strong>
-          </div>
-        </div>
-      </div>
-      <p class="modal-lead">
-        Straciłeś wszystkie żetony <strong>Bachmann</strong>! Patrol Policji zablokował Twój pojazd i zatrzymał prawo jazdy.
+  <!-- Modal braku rozwiązania (deadlock) -->
+  <div id="deadlock-modal" class="modal modal-soft hidden" role="dialog" aria-modal="true" aria-labelledby="deadlock-title">
+    <div class="modal-box modal-deadlock">
+      <div class="deadlock-icon" aria-hidden="true">⛔</div>
+      <h2 id="deadlock-title">Brak możliwości rozwiązania!</h2>
+      <p class="deadlock-subtitle">
+        Skrzynie zostały zablokowane — nie da się już ukończyć tego poziomu. Zacznij od nowa, aby spróbować jeszcze raz.
       </p>
+      <div class="win-actions">
+        <button id="btn-deadlock-levels" type="button" class="btn btn-ghost">Wybierz inny poziom</button>
+        <button id="btn-deadlock-retry" type="button" class="btn btn-primary">↻ Zacznij od nowa (R)</button>
+      </div>
+    </div>
+  </div>
 
-      <div class="stats-grid stats-grid-5">
-        <div class="stat-tile">
-          <span class="stat-label">Poziom</span>
-          <strong id="overLevel" class="stat-val">1</strong>
+  <!-- Modal zwycięstwa -->
+  <div id="win-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="win-title">
+    <div class="modal-box modal-win">
+      <div class="win-photo-wrap">
+        <img id="win-photo-img" src="assets/characters/princess1.jpg" alt="Uwolniona księżniczka">
+      </div>
+      <div id="win-stars" class="win-stars">★★★</div>
+      <h2 id="win-title">Brama otwarta — uwolniono!</h2>
+      <p id="win-subtitle" class="win-subtitle"></p>
+
+      <div class="win-stats">
+        <div class="stat">
+          <span class="stat-label">Czas</span>
+          <span id="win-time" class="stat-value stat-accent">00:00.00</span>
         </div>
-        <div class="stat-tile">
-          <span class="stat-label">Zaparkowano</span>
-          <strong id="overParked" class="stat-val">0</strong>
+        <div class="stat">
+          <span class="stat-label">Ruchy</span>
+          <span id="win-moves" class="stat-value">0</span>
         </div>
-        <div class="stat-tile">
-          <span class="stat-label">Maks. Bachmann</span>
-          <strong id="overMaxBachmanns" class="stat-val gold">10</strong>
+        <div class="stat">
+          <span class="stat-label">Pchnięcia</span>
+          <span id="win-pushes" class="stat-value">0</span>
         </div>
-        <div class="stat-tile">
-          <span class="stat-label">Stłuczki</span>
-          <strong id="overCrashes" class="stat-val">0</strong>
+        <div class="stat">
+          <span class="stat-label">Cel (Par)</span>
+          <span id="win-par" class="stat-value">0</span>
         </div>
-        <div class="stat-tile">
-          <span class="stat-label">Piesi</span>
-          <strong id="overPeds" class="stat-val">0</strong>
+        <div class="stat">
+          <span class="stat-label">Rekord</span>
+          <span id="win-best" class="stat-value">0</span>
         </div>
       </div>
 
-      <form id="scoreSaveForm" class="score-save-form">
-        <input id="playerNameInput" type="text" maxlength="20" placeholder="Wpisz swoje imię..." autocomplete="off" />
-        <button id="btnSaveScore" class="save-score-btn" type="submit">Zapisz wynik</button>
+      <form id="win-score-form" class="win-score-form">
+        <div class="win-score-row">
+          <input id="win-player-name" type="text" maxlength="24" placeholder="Twój nick (max 24 znaki)" aria-label="Twój nick">
+          <button id="btn-win-submit" type="submit" class="btn btn-primary">Wyślij do Top 10</button>
+        </div>
+        <p id="win-submit-status" class="form-status"></p>
       </form>
-      <div id="scoreSaveStatus" class="save-status"></div>
 
-      <div class="leaderboard-box">
-        <div class="leaderboard-title">RANKING GRACZY — TOP 10 <span id="arrestLeaderboardSource" class="leaderboard-source"></span></div>
-        <table id="leaderboardTable" class="leaderboard-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Gracz</th>
-              <th>Poz.</th>
-              <th>Zapark.</th>
-              <th>Maks. B</th>
-            </tr>
-          </thead>
-          <tbody id="leaderboardBody"></tbody>
-        </table>
-      </div>
-
-      <div class="modal-actions">
-        <button id="btnRestart" class="primary-btn danger-btn" type="button">Zagraj ponownie</button>
-        <button id="btnExitFromArrest" class="secondary-btn" type="button">Wyjdź z gry</button>
+      <div class="win-actions">
+        <button id="btn-win-retry" type="button" class="btn btn-secondary">Powtórz poziom</button>
+        <button id="btn-win-leaderboard" type="button" class="btn btn-ghost">🏆 Top 10</button>
+        <button id="btn-win-levels" type="button" class="btn btn-ghost">Poziomy</button>
+        <button id="btn-win-next" type="button" class="btn btn-primary">Następny poziom</button>
       </div>
     </div>
   </div>
 
-  <!-- Ekran po wyjściu z gry -->
-  <div id="exitModal" class="modal-backdrop hidden">
-    <div class="modal-card exit-card">
-      <div class="modal-brand">AVISTA PARKING • SCHEIDT &amp; BACHMANN</div>
-      <h2>Dziękujemy za grę!</h2>
-      <p class="modal-lead">
-        Gra została zakończona. Możesz bezpiecznie zamknąć kartę przeglądarki lub wrócić do menu głównego.
-      </p>
-      <button id="btnBackToMenu" class="primary-btn" type="button">Wróć do menu głównego</button>
-    </div>
-  </div>
+  <script defer src="js/levels.js"></script>
+  <script defer src="js/supabase-config.js"></script>
+  <script defer src="js/leaderboard.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/game.js"></script>
 </body>
 </html>
