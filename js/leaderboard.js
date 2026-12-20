@@ -1,105 +1,44 @@
-/* Labirynt Sokobana — Moduł tabeli wyników online (Supabase REST API + fallback lokalny) */
-(function () {
-  "use strict";
+(function (global) {
+  'use strict';
 
-  var LOCAL_SCORES_KEY = "sokoban_local_leaderboard";
-  var PROGRESS_KEY = "sokoban_maze_progress";
-  var SCORES_VERSION_KEY = "sokoban_scores_version";
-  var SCORES_VERSION = "v2_wide30";
-  var PLAYER_NAME_KEY = "sokoban_player_name";
-  var MAX_ENTRIES = 10;
-
-  // One-time reset of stale local leaderboards & level records after rebuilding all 30 boards
-  try {
-    if (window.localStorage.getItem(SCORES_VERSION_KEY) !== SCORES_VERSION) {
-      window.localStorage.removeItem(LOCAL_SCORES_KEY);
-      window.localStorage.removeItem(PROGRESS_KEY);
-      window.localStorage.setItem(SCORES_VERSION_KEY, SCORES_VERSION);
-    }
-  } catch (e) {
-    // Ignore storage errors
-  }
-
-  function normalizeUrl(url) {
-    return String(url || "")
-      .trim()
-      .replace(/\/+$/, "")
-      .replace(/\/rest\/v1(?:\/.*)?$/i, "")
-      .replace(/\/+$/, "");
-  }
-
-  function isJwtKey(key) {
-    return /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(String(key || "").trim());
-  }
-
-  function sanitizeName(name) {
-    var cleaned = String(name || "").trim().replace(/\s+/g, " ");
-    if (!cleaned) return "Gracz";
-    if (cleaned.length > 24) return cleaned.slice(0, 24).trim();
-    return cleaned;
-  }
-
-  function getBaseConfig() {
-    var cfg = window.SOKOBAN_SUPABASE_CONFIG || {};
-    return {
-      url: normalizeUrl(cfg.url),
-      anonKey: String(cfg.anonKey || "").trim(),
-      table: String(cfg.table || "sokoban_scores").trim() || "sokoban_scores"
-    };
-  }
+  var PG = (global.ParkingGame = global.ParkingGame || {});
+  var LEADERBOARD_KEY = 'parking_bachmann_leaderboard_v1';
 
   function getConfig() {
-    return getBaseConfig();
+    return PG.Config || {};
   }
 
-  function isOnlineConfigured() {
+  function isRemoteEnabled() {
     var cfg = getConfig();
-    return Boolean(cfg.url && cfg.anonKey && /^https?:\/\//i.test(cfg.url));
+    var url = typeof cfg.supabaseUrl === 'string' ? cfg.supabaseUrl.trim() : '';
+    var key = typeof cfg.supabaseAnonKey === 'string' ? cfg.supabaseAnonKey.trim() : '';
+    if (!url || !key) return false;
+    if (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0) return false;
+    if (key.indexOf('YOUR_') === 0 || key.indexOf('WKLEJ_') === 0) return false;
+    return true;
   }
 
-  function getSavedPlayerName() {
-    try {
-      return window.localStorage.getItem(PLAYER_NAME_KEY) || "";
-    } catch (e) {
-      return "";
-    }
+  function getTableName() {
+    var cfg = getConfig();
+    var name = typeof cfg.leaderboardTable === 'string' ? cfg.leaderboardTable.trim() : '';
+    return name || 'leaderboard';
   }
 
-  function savePlayerName(name) {
-    var clean = sanitizeName(name);
-    try {
-      window.localStorage.setItem(PLAYER_NAME_KEY, clean);
-    } catch (e) {
-      // Ignore storage errors
-    }
-    return clean;
+  function getBaseUrl() {
+    return getConfig()
+      .supabaseUrl.trim()
+      .replace(/\/+$/, '')
+      .replace(/\/rest\/v1$/i, '');
   }
 
-  function formatTime(ms, includeHundredths) {
-    var safeMs = Math.max(0, Math.round(Number(ms) || 0));
-    var totalSec = Math.floor(safeMs / 1000);
-    var mins = Math.floor(totalSec / 60);
-    var secs = totalSec % 60;
-    var remMs = safeMs % 1000;
-    var mStr = mins < 10 ? "0" + mins : String(mins);
-    var sStr = secs < 10 ? "0" + secs : String(secs);
-    if (includeHundredths === false) {
-      var tenths = Math.floor(remMs / 100);
-      return mStr + ":" + sStr + "." + tenths;
-    }
-    var hundredths = Math.floor(remMs / 10);
-    var hStr = hundredths < 10 ? "0" + hundredths : String(hundredths);
-    return mStr + ":" + sStr + "." + hStr;
-  }
-
-  function buildHeaders(anonKey, extra) {
-    var cleanKey = String(anonKey || "").trim();
+  function buildHeaders(extra) {
+    var key = getConfig().supabaseAnonKey.trim();
     var headers = {
-      apikey: cleanKey,
-      Accept: "application/json"
+      apikey: key,
+      Accept: 'application/json'
     };
-    if (isJwtKey(cleanKey)) {
-      headers.Authorization = "Bearer " + cleanKey;
+    if (key.indexOf('sb_publishable_') !== 0) {
+      headers.Authorization = 'Bearer ' + key;
     }
     if (extra) {
       for (var k in extra) {
@@ -111,203 +50,193 @@
     return headers;
   }
 
-  function loadLocalMap() {
+  function loadLocal() {
     try {
-      var raw = window.localStorage.getItem(LOCAL_SCORES_KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") return parsed;
-      }
+      var raw = global.localStorage.getItem(LEADERBOARD_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
-      // Ignore storage errors
+      return [];
     }
-    return {};
   }
 
-  function saveLocalMap(map) {
+  function saveLocal(list) {
     try {
-      window.localStorage.setItem(LOCAL_SCORES_KEY, JSON.stringify(map));
-    } catch (e) {
-      // Ignore storage errors
-    }
+      global.localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(list));
+    } catch (e) {}
   }
 
-  function sortScores(list) {
-    return list.slice().sort(function (a, b) {
-      if (a.time_ms !== b.time_ms) return a.time_ms - b.time_ms;
-      if (a.moves !== b.moves) return a.moves - b.moves;
-      return String(a.created_at || "").localeCompare(String(b.created_at || ""));
-    });
+  function sortTop10(list) {
+    return list
+      .slice()
+      .sort(function (a, b) {
+        if ((b.level || 0) !== (a.level || 0)) return (b.level || 0) - (a.level || 0);
+        if ((b.parked || 0) !== (a.parked || 0)) return (b.parked || 0) - (a.parked || 0);
+        if ((b.maxBachmanns || 0) !== (a.maxBachmanns || 0)) return (b.maxBachmanns || 0) - (a.maxBachmanns || 0);
+        return (b.collected || 0) - (a.collected || 0);
+      })
+      .slice(0, 10);
   }
 
-  function getLocalScores(levelId) {
-    var map = loadLocalMap();
-    var arr = map[String(levelId)];
-    if (!Array.isArray(arr)) return [];
-    return sortScores(arr).slice(0, MAX_ENTRIES);
+  function mapRow(row) {
+    return {
+      id: row.id != null ? String(row.id) : '',
+      name: row.name || 'Anonim',
+      level: Number(row.level) || 1,
+      parked: Number(row.parked) || 0,
+      maxBachmanns: Number(row.max_bachmanns != null ? row.max_bachmanns : row.maxBachmanns) || 0,
+      collected: Number(row.collected) || 0
+    };
   }
 
-  function saveLocalScore(entry) {
-    var map = loadLocalMap();
-    var key = String(entry.level_id);
-    var arr = Array.isArray(map[key]) ? map[key] : [];
-    arr.push(entry);
-    map[key] = sortScores(arr).slice(0, MAX_ENTRIES);
-    saveLocalMap(map);
-    return map[key];
-  }
-
-  function parseErrorMessage(response, bodyText) {
-    if (bodyText) {
-      try {
-        var json = JSON.parse(bodyText);
-        if (json && json.message) return json.message;
-        if (json && json.error) return String(json.error);
-      } catch (e) {
-        // Non-JSON response
-      }
-    }
-    return "HTTP " + response.status + (response.statusText ? " " + response.statusText : "");
-  }
-
-  function getTopScores(levelId) {
-    var lvl = Number(levelId);
-    if (!isOnlineConfigured()) {
+  function fetchTop10() {
+    if (!isRemoteEnabled() || typeof global.fetch !== 'function') {
       return Promise.resolve({
-        mode: "local",
-        scores: getLocalScores(lvl),
+        list: loadLocal(),
+        source: 'local',
         error: null
       });
     }
 
-    var cfg = getConfig();
-    var endpoint =
-      cfg.url +
-      "/rest/v1/" +
-      encodeURIComponent(cfg.table) +
-      "?select=id,level_id,player_name,time_ms,moves,pushes,created_at" +
-      "&level_id=eq." + encodeURIComponent(String(lvl)) +
-      "&order=time_ms.asc,moves.asc,created_at.asc" +
-      "&limit=" + MAX_ENTRIES;
+    var url =
+      getBaseUrl() +
+      '/rest/v1/' +
+      encodeURIComponent(getTableName()) +
+      '?select=id,name,level,parked,max_bachmanns,collected' +
+      '&order=level.desc,parked.desc,max_bachmanns.desc,collected.desc,created_at.asc' +
+      '&limit=10';
 
-    return fetch(endpoint, {
-      method: "GET",
-      headers: buildHeaders(cfg.anonKey)
-    })
-      .then(function (res) {
-        if (!res.ok) {
-          return res.text().then(function (txt) {
-            return {
-              mode: "local",
-              scores: getLocalScores(lvl),
-              error: parseErrorMessage(res, txt)
-            };
+    return global
+      .fetch(url, {
+        method: 'GET',
+        headers: buildHeaders()
+      })
+      .then(function (resp) {
+        if (!resp.ok) {
+          return resp.text().catch(function () { return ''; }).then(function (body) {
+            throw new Error('HTTP ' + resp.status + (body ? ': ' + body : ''));
           });
         }
-        return res.json().then(function (rows) {
-          return {
-            mode: "online",
-            scores: Array.isArray(rows) ? rows : [],
-            error: null
-          };
-        });
+        return resp.json();
+      })
+      .then(function (rows) {
+        var mapped = Array.isArray(rows) ? rows.map(mapRow) : [];
+        saveLocal(mapped);
+        return {
+          list: mapped,
+          source: 'remote',
+          error: null
+        };
       })
       .catch(function (err) {
+        if (global.console && global.console.warn) {
+          global.console.warn('[Leaderboard]', err);
+        }
         return {
-          mode: "local",
-          scores: getLocalScores(lvl),
-          error: (err && err.message) ? err.message : "Błąd połączenia z Supabase."
+          list: loadLocal(),
+          source: 'local',
+          error: err
         };
       });
   }
 
-  function submitScore(payload) {
-    var levelId = Number(payload.levelId);
-    var playerName = sanitizeName(payload.playerName);
-    var timeMs = Math.max(1, Math.round(Number(payload.timeMs) || 1));
-    var moves = Math.max(1, Math.round(Number(payload.moves) || 1));
-    var pushes = Math.max(0, Math.round(Number(payload.pushes) || 0));
+  function submitScore(entry) {
+    var cleanName = String(entry && entry.name ? entry.name : '')
+      .trim()
+      .slice(0, 20);
+    if (!cleanName) cleanName = 'Anonim';
 
-    savePlayerName(playerName);
-
-    var localEntry = {
-      id: "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
-      level_id: levelId,
-      player_name: playerName,
-      time_ms: timeMs,
-      moves: moves,
-      pushes: pushes,
-      created_at: new Date().toISOString()
+    var payload = {
+      name: cleanName,
+      level: Math.max(1, Math.floor(Number(entry.level) || 1)),
+      parked: Math.max(0, Math.floor(Number(entry.parked) || 0)),
+      max_bachmanns: Math.max(0, Math.floor(Number(entry.maxBachmanns) || 0)),
+      collected: Math.max(0, Math.floor(Number(entry.collected) || 0))
     };
 
-    // Always keep a local copy as fallback
-    saveLocalScore(localEntry);
-
-    if (!isOnlineConfigured()) {
+    function saveLocally(err) {
+      var entryId = Date.now() + '_' + Math.floor(Math.random() * 10000);
+      var localEntry = {
+        id: entryId,
+        name: payload.name,
+        level: payload.level,
+        parked: payload.parked,
+        maxBachmanns: payload.max_bachmanns,
+        collected: payload.collected
+      };
+      var list = loadLocal();
+      list.push(localEntry);
+      var top10 = sortTop10(list);
+      saveLocal(top10);
+      var inTop10 = top10.some(function (item) {
+        return String(item.id) === entryId;
+      });
       return Promise.resolve({
-        ok: true,
-        mode: "local",
-        entry: localEntry,
-        error: null
+        list: top10,
+        savedId: inTop10 ? entryId : null,
+        inTop10: inTop10,
+        source: 'local',
+        error: err || null
       });
     }
 
-    var cfg = getConfig();
-    var endpoint = cfg.url + "/rest/v1/" + encodeURIComponent(cfg.table);
-    var body = {
-      level_id: levelId,
-      player_name: playerName,
-      time_ms: timeMs,
-      moves: moves,
-      pushes: pushes
-    };
+    if (!isRemoteEnabled() || typeof global.fetch !== 'function') {
+      return saveLocally(null);
+    }
 
-    return fetch(endpoint, {
-      method: "POST",
-      headers: buildHeaders(cfg.anonKey, {
-        "Content-Type": "application/json",
-        Prefer: "return=representation"
-      }),
-      body: JSON.stringify(body)
-    })
-      .then(function (res) {
-        if (!res.ok) {
-          return res.text().then(function (txt) {
-            return {
-              ok: false,
-              mode: "local",
-              entry: localEntry,
-              error: parseErrorMessage(res, txt)
-            };
+    var url = getBaseUrl() + '/rest/v1/' + encodeURIComponent(getTableName());
+    return global
+      .fetch(url, {
+        method: 'POST',
+        headers: buildHeaders({
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation'
+        }),
+        body: JSON.stringify(payload)
+      })
+      .then(function (resp) {
+        if (!resp.ok) {
+          return resp.text().catch(function () { return ''; }).then(function (body) {
+            throw new Error('HTTP ' + resp.status + (body ? ': ' + body : ''));
           });
         }
-        return res.json().then(function (rows) {
-          var saved = Array.isArray(rows) && rows.length > 0 ? rows[0] : localEntry;
+        return resp.json().catch(function () {
+          return [];
+        });
+      })
+      .then(function (inserted) {
+        var savedId = null;
+        if (Array.isArray(inserted) && inserted[0] && inserted[0].id != null) {
+          savedId = String(inserted[0].id);
+        }
+        return fetchTop10().then(function (res) {
+          var inTop10 = false;
+          if (savedId) {
+            inTop10 = res.list.some(function (item) {
+              return String(item.id) === savedId;
+            });
+          }
           return {
-            ok: true,
-            mode: "online",
-            entry: saved,
-            error: null
+            list: res.list,
+            savedId: inTop10 ? savedId : null,
+            inTop10: inTop10,
+            source: res.source,
+            error: res.error
           };
         });
       })
       .catch(function (err) {
-        return {
-          ok: false,
-          mode: "local",
-          entry: localEntry,
-          error: (err && err.message) ? err.message : "Błąd sieci podczas wysyłania wyniku."
-        };
+        if (global.console && global.console.warn) {
+          global.console.warn('[Leaderboard]', err);
+        }
+        return saveLocally(err);
       });
   }
 
-  window.SokobanLeaderboard = {
-    getConfig: getConfig,
-    isOnlineConfigured: isOnlineConfigured,
-    getSavedPlayerName: getSavedPlayerName,
-    savePlayerName: savePlayerName,
-    formatTime: formatTime,
-    getTopScores: getTopScores,
+  PG.Leaderboard = {
+    isRemoteEnabled: isRemoteEnabled,
+    loadLocal: loadLocal,
+    fetchTop10: fetchTop10,
     submitScore: submitScore
   };
-})();
+})(window);
