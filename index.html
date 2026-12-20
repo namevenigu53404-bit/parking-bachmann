@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Parking Bachmann — Symulator Parkingu</title>
+  <link rel="stylesheet" href="style.css" />
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/physics.js"></script>
+  <script defer src="js/levels.js"></script>
+  <script defer src="js/entities.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/config.js"></script>
+  <script defer src="js/leaderboard.js"></script>
+  <script defer src="js/game.js"></script>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Nakładka policyjna przy aresztowaniu -->
+  <div id="policeVignette" aria-hidden="true"></div>
+
+  <!-- Główny HUD -->
+  <header id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="hud-card level-card">
+        <div class="hud-label">POZIOM <span id="hudLevel">1</span></div>
+        <div id="hudLevelName" class="hud-title">Mały Parking</div>
+        <div id="hudFloorBadge" class="floor-badge hidden">Parter (0)</div>
+        <div id="hudStats" class="hud-sub">Wolne miejsca: ?</div>
+      </div>
+
+      <div class="hud-card objective-card">
+        <div class="ticket-row">
+          <span class="hud-label">BILET:</span>
+          <span id="hudTicket" class="badge badge-pending">Brak</span>
+        </div>
+        <div id="hudObjective" class="objective-text">Podjedź pod automat i pobierz bilet</div>
+      </div>
+    </div>
+
+    <div class="hud-center">
+      <div id="hudBachmannBox" class="bachmann-pill">
+        <div class="bachmann-coin" aria-hidden="true">
+          <img src="assets/bachmann-logo.png" alt="SB" class="coin-logo" />
+        </div>
+        <div class="bachmann-info">
+          <span class="bachmann-label">BACHMANNY</span>
+          <span id="hudBachmanns" class="bachmann-count">10</span>
+        </div>
+      </div>
+      <div id="activeBuffs" class="active-buffs">
+        <div id="buffAc" class="buff-pill buff-ac hidden">🛡️ AC <span id="buffAcTime">1:00</span></div>
+        <div id="buffPedGuard" class="buff-pill buff-ped hidden">🚶 Ochrona <span id="buffPedGuardTime">1:00</span></div>
+        <div id="buffHandicap" class="buff-pill buff-handicap hidden">♿ Karta Inwalidy</div>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button id="btnTouchToggle" class="icon-btn" type="button" title="Włącz / wyłącz joystick dotykowy">🕹️</button>
+      <button id="btnMute" class="icon-btn" type="button" title="Wycisz / Włącz dźwięk (M)">🔊</button>
+      <button id="btnHelp" class="icon-btn" type="button" title="Zasady gry">?</button>
+    </div>
+  </header>
+
+  <!-- Podpowiedź akcji przy automacie / szlabanie (styl Scheidt & Bachmann) -->
+  <div id="actionPrompt" class="hidden">
+    <button id="btnTakeTicket" class="sb-terminal-btn" type="button">
+      <div class="sb-head">
+        <div class="sb-screen">
+          <span id="ticketScreenText">AVISTA PARKING</span>
+        </div>
+        <div class="sb-keys-row" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="sb-intercom-tag" aria-hidden="true">INTERCOM</div>
+        <div class="sb-ticket-slot" aria-hidden="true"></div>
+        <div class="sb-silver-button" aria-hidden="true"></div>
+        <div id="ticketActionLabel" class="sb-action-badge">POBIERZ BILET</div>
+        <div class="sb-hotkey-hint">Naciśnij <span class="key-cap">E</span> lub <span class="key-cap">SPACJA</span></div>
+      </div>
+      <div class="sb-foot">SCHEIDT &amp; BACHMANN</div>
+    </button>
+  </div>
+
+  <!-- Prędkościomierz i bieg -->
+  <div id="speedPanel" class="hidden">
+    <div id="hudGear" class="gear-badge">N</div>
+    <div class="speed-readout">
+      <span id="hudSpeed">0</span>
+      <span class="speed-unit">km/h</span>
+    </div>
+  </div>
+
+  <!-- Dolny pasek sterowania -->
+  <div id="controlsHint" class="hidden">
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Strzałki — Jazda</span>
+    <span><kbd>Spacja</kbd> — Hamulec / Bilet</span>
+    <span><kbd>E</kbd> — Bilet / Kasa</span>
+    <span><kbd>H</kbd> — Klakson</span>
+    <span><kbd>M</kbd> — Dźwięk</span>
+  </div>
+
+  <!-- Sterowanie dotykowe (Wariant B: Joystick + Hamulec i Klakson) -->
+  <div id="touchControls" class="hidden" aria-label="Sterowanie dotykowe">
+    <div id="joyZone" class="joy-zone">
+      <div id="joyBase" class="joy-base">
+        <span class="joy-dir joy-up" aria-hidden="true">▲</span>
+        <span class="joy-dir joy-down" aria-hidden="true">▼</span>
+        <span class="joy-dir joy-left" aria-hidden="true">◀</span>
+        <span class="joy-dir joy-right" aria-hidden="true">▶</span>
+        <div id="joyKnob" class="joy-knob"></div>
+      </div>
+    </div>
+    <div class="touch-actions">
+      <button id="btnTouchHorn" class="touch-btn touch-btn-horn" type="button" aria-label="Klakson">
+        <span class="touch-btn-icon">📯</span>
+        <span class="touch-btn-label">KLAKSON</span>
+      </button>
+      <button id="btnTouchBrake" class="touch-btn touch-btn-brake" type="button" aria-label="Hamulec">
+        <span class="touch-btn-icon">🛑</span>
+        <span class="touch-btn-label">HAMULEC</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Kasa Parkingowa (styl automatu Scheidt & Bachmann ze zdjęcia) -->
+  <div id="kasaModal" class="modal-backdrop hidden">
+    <div class="sb-paystation-cabinet">
+      <div class="sb-paystation-faceplate">
+        <div class="sb-ps-left">
+          <div class="sb-ps-screen">
+            <div class="sb-ps-topbar">
+              <span>AVISTA PARKING</span>
+              <span>SCHEIDT &amp; BACHMANN</span>
+            </div>
+            <div class="sb-ps-green-banner">Proszę wybrać usługę</div>
+            <div class="sb-ps-screen-body">
+              <div class="sb-ps-balance-bar">
+                <span>Twoje Bachmanny:</span>
+                <span class="sb-ps-balance-pill">
+                  <img src="assets/bachmann-logo.png" alt="SB" class="sb-ps-coin-mini" />
+                  <strong id="kasaBalance">10</strong>
+                </span>
+              </div>
+              <p id="kasaSubtitle" class="sb-ps-subtitle">Wybierz usługę z ekranu dotykowego:</p>
+              <div id="kasaItemsList" class="sb-ps-items"></div>
+              <div id="kasaFeedback" class="kasa-feedback"></div>
+            </div>
+          </div>
+
+          <div class="sb-ps-ticket-module">
+            <div class="sb-ps-blue-tag">WPROWADŹ BILET / Insert your ticket here</div>
+            <div class="sb-ps-ticket-slot"></div>
+          </div>
+        </div>
+
+        <div class="sb-ps-right">
+          <div class="sb-ps-top-devices">
+            <div class="sb-ps-coins-col">
+              <div class="sb-ps-speaker" aria-hidden="true"></div>
+              <div class="sb-ps-coin-row">
+                <span class="sb-ps-blue-tag-sm">MONETY / Coins</span>
+                <span class="sb-ps-coin-slot"></span>
+              </div>
+              <div class="sb-ps-intercom-bar">INTERCOM • Obsługa</div>
+            </div>
+
+            <div class="sb-ps-contactless">
+              <div class="sb-ps-terminal-frame">
+                <div class="sb-ps-terminal-screen">ZBLIŻ KARTĘ</div>
+                <div class="sb-ps-terminal-keys" aria-hidden="true"></div>
+              </div>
+              <div class="sb-ps-blue-tag-sm">PŁATNOŚĆ ZBLIŻENIOWA</div>
+            </div>
+          </div>
+
+          <div class="sb-ps-mid-devices">
+            <div class="sb-ps-pricelist">
+              <div class="sb-ps-pricelist-head">
+                <span class="sb-ps-p-badge">P</span>
+                <span>Cennik opłat parkingowych</span>
+              </div>
+              <div class="sb-ps-pricelist-rows">
+                <div><span>Opłać postój</span><strong>5 B</strong></div>
+                <div><span>Polisa AC (1 min)</span><strong>10 B</strong></div>
+                <div><span>Ochrona pieszych</span><strong>10 B</strong></div>
+              </div>
+            </div>
+
+            <div class="sb-ps-banknotes">
+              <div class="sb-ps-bill-slot"></div>
+              <div class="sb-ps-blue-tag-sm">BANKNOTY</div>
+            </div>
+          </div>
+
+          <div class="sb-ps-change-tray">
+            <div class="sb-ps-blue-tag-sm">RESZTA / Change</div>
+            <div class="sb-ps-change-pocket"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sb-ps-footer">
+        <div class="sb-ps-brand-row">
+          <span class="sb-ps-brand-text">SCHEIDT&amp;BACHMANN</span>
+          <img src="assets/bachmann-logo.png" alt="SB" class="sb-ps-logo" />
+        </div>
+        <button id="btnCloseKasa" class="secondary-btn sb-ps-close-btn" type="button">Wróć do jazdy (ESC)</button>
+        <div class="sb-ps-lock" aria-hidden="true"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Okno pomocy (zasady w trakcie gry) -->
+  <div id="helpOverlay" class="modal-backdrop hidden">
+    <div class="modal-card modal-compact">
+      <h2>Zasady Parkingu Bachmanna</h2>
+      <ul class="rules-list">
+        <li><span class="dot dot-blue"></span> Podjedź pod automat <strong>Scheidt &amp; Bachmann</strong> i naciśnij <kbd>E</kbd> lub <kbd>Spacja</kbd>, aby pobrać bilet.</li>
+        <li><span class="dot dot-green"></span> Znajdź wolne miejsce (przodem lub tyłem) i zaparkuj równo w liniach — otrzymasz <strong>+5 Bachmannów</strong>.</li>
+        <li><span class="dot dot-blue"></span> Szukaj niebieskich skrzynek <strong>♿</strong> — dają <strong>Kartę Inwalidy</strong>, która odblokowuje szersze miejsca dla inwalidów tuż przy wyjeździe!</li>
+        <li><span class="dot dot-amber"></span> Odwiedź <strong>Kasę Parkingową</strong>, by opłacić postój (<strong>5 B</strong>), kupić <strong>Polisę AC</strong> na 1 min (<strong>10 B</strong>) lub <strong>Ochronę pieszych</strong> na 1 min (<strong>10 B</strong>). Na różnych piętrach dostępne są różne zestawy usług!</li>
+        <li><span class="dot dot-amber"></span> Od 3. poziomu parking ma <strong>wiele poziomów</strong> i rampy zjazdowe — wyjazd może być na dolnym poziomie lub wymagać powrotu na Parter.</li>
+        <li><span class="dot dot-green"></span> Zbieraj żetony <strong>Bachmann</strong> leżące na parkingu — każdy daje <strong>+2 Bachmanny</strong>.</li>
+        <li><span class="dot dot-red"></span> Stłuczka z Twojej winy z zaparkowanym autem kosztuje <strong>-1 Bachmann</strong>. Uderzenie w zamknięty szlaban uszkadza ramię — przyjeżdża serwisant S&amp;B i naprawia je za <strong>-3 Bachmanny</strong>! Uderzenie przez inne jadące auto <strong>nie odejmuje</strong> Bachmannów.</li>
+        <li><span class="dot dot-red"></span> Potrącenie pieszego kosztuje <strong>-2 Bachmanny</strong> (chyba że masz aktywną Ochronę pieszych). Używaj klaksonu (<kbd>H</kbd>)!</li>
+        <li><span class="dot dot-police"></span> Gdy stracisz wszystkie Bachmanny (<strong>0</strong>), przyjeżdża <strong>Policja</strong> i Cię aresztuje!</li>
+      </ul>
+      <button id="btnCloseHelp" class="primary-btn" type="button">Wróć do gry</button>
+    </div>
+  </div>
+
+  <!-- Ekran startowy -->
+  <div id="startModal" class="modal-backdrop">
+    <div class="modal-card start-card">
+      <div class="modal-brand">SCHEIDT &amp; BACHMANN • PARKING</div>
+      <h1>Parking Bachmann</h1>
+      <p class="modal-lead">
+        Wjedź na parking, pobierz bilet przy szlabanie, korzystaj z Kasy Parkingowej i ramp wielopoziomowych, zbieraj żetony oraz Kartę Inwalidy!
+      </p>
+
+      <div class="token-showcase">
+        <div class="bachmann-coin coin-lg">
+          <img src="assets/bachmann-logo.png" alt="SB" class="coin-logo" />
+        </div>
+        <div>
+          <div class="showcase-title">Startujesz z <strong>10 Bachmannami</strong></div>
+          <div class="showcase-sub">Parkowanie: <span class="pos">+5</span> • Żeton: <span class="pos">+2</span> • Nowy poziom: <span class="pos">+10</span> • Auto z Twojej winy: <span class="neg">-1</span> • Szlaban (serwis S&amp;B): <span class="neg">-3</span> • Pieszy: <span class="neg">-2</span> (inne auto w Ciebie: <span class="pos">0</span>)</div>
+        </div>
+      </div>
+
+      <div class="rules-grid">
+        <div class="rule-box">
+          <strong>1. Wjazd, rampy i wyjazd</strong>
+          <span>Pobierz bilet (<kbd>E</kbd> / <kbd>Spacja</kbd>). Uderzenie w zamknięty szlaban uszkadza go (naprawa S&amp;B: <strong>-3 B</strong>). Od 3. poziomu zjeżdżaj rampą na niższe poziomy!</span>
+        </div>
+        <div class="rule-box">
+          <strong>2. Kasa Parkingowa</strong>
+          <span>Opłać postój (<strong>5 B</strong> — wyjazd bez parkowania), kup <strong>Polisę AC</strong> (<strong>10 B</strong> / 1 min) lub <strong>Ochronę pieszych</strong> (<strong>10 B</strong> / 1 min). Różne piętra mają różne kasy!</span>
+        </div>
+        <div class="rule-box">
+          <strong>3. Skrzynki ♿ i miejsca inwalidzkie</strong>
+          <span>Zbierz niebieską skrzynkę z symbolem wózka, aby parkować na szerokich miejscach dla inwalidów położonych blisko wyjazdu.</span>
+        </div>
+        <div class="rule-box">
+          <strong>4. Uwaga na Bachmanny</strong>
+          <span>Uderzenie innego auta w Ciebie nie zabiera Bachmannów, ale stłuczka z Twojej winy (-1) lub potrącenie pieszego (-2) przybliża patrol Policji!</span>
+        </div>
+      </div>
+
+      <div id="bestRecord" class="record-banner">Najlepszy wynik: brak ukończonych gier</div>
+
+      <div class="leaderboard-box start-leaderboard-box">
+        <div class="leaderboard-title">AKTUALNA TABELA WYNIKÓW — TOP 10 <span id="startLeaderboardSource" class="leaderboard-source"></span></div>
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Gracz</th>
+              <th>Poz.</th>
+              <th>Zapark.</th>
+              <th>Maks. B</th>
+            </tr>
+          </thead>
+          <tbody id="startLeaderboardBody"></tbody>
+        </table>
+      </div>
+
+      <button id="btnStart" class="primary-btn" type="button">Rozpocznij jazdę</button>
+    </div>
+  </div>
+
+  <!-- Ekran ukończenia poziomu -->
+  <div id="levelModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-brand success-brand">WYJAZD ZALICZONY</div>
+      <h2>Poziom <span id="lvlSummaryLevel">1</span> ukończony!</h2>
+      <p class="modal-lead">Bilet skasowany, szlaban podniesiony. Czas na większy i bardziej zakręcony parking.</p>
+
+      <div class="level-bonus-badge">+10 Bachmannów — premia za ukończenie poziomu!</div>
+
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <span class="stat-label">Bachmanny</span>
+          <strong id="lvlSummaryBachmanns" class="stat-val gold">11</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Czas przejazdu</span>
+          <strong id="lvlSummaryTime" class="stat-val">0:42</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Stłuczki i szlabany</span>
+          <strong id="lvlSummaryCrashes" class="stat-val">0</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Potrąceni piesi</span>
+          <strong id="lvlSummaryPeds" class="stat-val">0</strong>
+        </div>
+      </div>
+
+      <div id="lvlNextPreview" class="next-preview">Następny poziom: Parking Osiedlowy</div>
+
+      <div class="modal-actions">
+        <button id="btnNextLevel" class="primary-btn" type="button">Następny poziom</button>
+        <button id="btnExitFromLevel" class="secondary-btn" type="button">Wyjdź z gry</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ekran aresztowania i rankingu (Game Over) -->
+  <div id="arrestModal" class="modal-backdrop hidden">
+    <div class="modal-card arrest-card">
+      <div class="police-strip">
+        <span class="siren-blue">POLICJA</span>
+        <span class="siren-red">ZATRZYMANIE</span>
+      </div>
+      <h2>ARESZTOWANY! KONIEC GRY</h2>
+      <div class="mugshot-card">
+        <div class="mugshot-frame">
+          <div class="mugshot-ruler" aria-hidden="true">
+            <span>190</span><span>180</span><span>170</span><span>160</span>
+          </div>
+          <img src="assets/zatrzymany.jpg" alt="Zatrzymany kierowca" class="mugshot-photo" />
+          <div class="mugshot-bars" aria-hidden="true"></div>
+          <div class="mugshot-stamp">ZATRZYMANY</div>
+          <div class="mugshot-placard">
+            <span class="mugshot-placard-dept">POLICJA • PARKING BACHMANN</span>
+            <strong class="mugshot-placard-title">ZATRZYMANY</strong>
+          </div>
+        </div>
+      </div>
+      <p class="modal-lead">
+        Straciłeś wszystkie żetony <strong>Bachmann</strong>! Patrol Policji zablokował Twój pojazd i zatrzymał prawo jazdy.
+      </p>
+
+      <div class="stats-grid stats-grid-5">
+        <div class="stat-tile">
+          <span class="stat-label">Poziom</span>
+          <strong id="overLevel" class="stat-val">1</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Zaparkowano</span>
+          <strong id="overParked" class="stat-val">0</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Maks. Bachmann</span>
+          <strong id="overMaxBachmanns" class="stat-val gold">10</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Stłuczki</span>
+          <strong id="overCrashes" class="stat-val">0</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Piesi</span>
+          <strong id="overPeds" class="stat-val">0</strong>
+        </div>
+      </div>
+
+      <form id="scoreSaveForm" class="score-save-form">
+        <input id="playerNameInput" type="text" maxlength="20" placeholder="Wpisz swoje imię..." autocomplete="off" />
+        <button id="btnSaveScore" class="save-score-btn" type="submit">Zapisz wynik</button>
+      </form>
+      <div id="scoreSaveStatus" class="save-status"></div>
+
+      <div class="leaderboard-box">
+        <div class="leaderboard-title">RANKING GRACZY — TOP 10 <span id="arrestLeaderboardSource" class="leaderboard-source"></span></div>
+        <table id="leaderboardTable" class="leaderboard-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Gracz</th>
+              <th>Poz.</th>
+              <th>Zapark.</th>
+              <th>Maks. B</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboardBody"></tbody>
+        </table>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnRestart" class="primary-btn danger-btn" type="button">Zagraj ponownie</button>
+        <button id="btnExitFromArrest" class="secondary-btn" type="button">Wyjdź z gry</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ekran po wyjściu z gry -->
+  <div id="exitModal" class="modal-backdrop hidden">
+    <div class="modal-card exit-card">
+      <div class="modal-brand">AVISTA PARKING • SCHEIDT &amp; BACHMANN</div>
+      <h2>Dziękujemy za grę!</h2>
+      <p class="modal-lead">
+        Gra została zakończona. Możesz bezpiecznie zamknąć kartę przeglądarki lub wrócić do menu głównego.
+      </p>
+      <button id="btnBackToMenu" class="primary-btn" type="button">Wróć do menu głównego</button>
+    </div>
+  </div>
+</body>
+</html>
